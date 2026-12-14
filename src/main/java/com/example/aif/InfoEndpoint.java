@@ -12,8 +12,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Supplier;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * The read-only info endpoints, mounted under the shared server's {@code /aif} prefix.
@@ -23,8 +23,9 @@ import java.util.logging.Logger;
  *   <li>{@code GET /aif/info} returns position/facing/vitals/effects and the targeted block.</li>
  *   <li>{@code GET /aif/inventory} returns the carried items as plain text.</li>
  *   <li>{@code GET /aif/msg} returns the chat lines that arrived since the previous call.</li>
- *   <li>{@code GET /aif/sound} returns the sounds played since the previous call.</li>
- *   <li>{@code GET /aif/keysnd} returns only the noteworthy sounds since the previous call.</li>
+ *   <li>{@code GET /aif/sound} returns non-background subtitle sounds from a 5, 10 or 30 second
+ *       window; 5 seconds is the default.</li>
+ *   <li>{@code GET /aif/allsound} returns all subtitle sounds from the same selectable windows.</li>
  *   <li>{@code GET /aif/world} returns dimension, time and weather.</li>
  * </ul>
  *
@@ -42,10 +43,10 @@ public final class InfoEndpoint implements PathHandler {
 			new HttpdProvider.Endpoint("GET", "/aif/inventory", "背包与容器 (别名 /aif/inv)"),
 			new HttpdProvider.Endpoint("GET", "/aif/world", "维度/时间/天气 (别名 /aif/dimension)"),
 			new HttpdProvider.Endpoint("GET", "/aif/msg", "上次读取后的聊天 (别名 /aif/chat)"),
-			new HttpdProvider.Endpoint("GET", "/aif/sound", "上次读取后的声音 (别名 /aif/sounds)"),
-			new HttpdProvider.Endpoint("GET", "/aif/keysnd", "上次读取后的重要声音 (别名 /aif/keysounds)"));
+			new HttpdProvider.Endpoint("GET", "/aif/sound", "字幕声音, 默认最近5秒, 不含背景声 (别名 /aif/sounds; 窗口 /aif/sound/{5s,10s,30s})"),
+			new HttpdProvider.Endpoint("GET", "/aif/allsound", "全部字幕声音, 默认最近5秒 (别名 /aif/sound/all; 窗口 /aif/allsound/{5s,10s,30s})"));
 
-	private static final Logger LOG = Logger.getLogger("aif");
+	private static final Logger LOG = LogManager.getLogger("aif");
 
 	private final InfoProvider provider;
 
@@ -63,6 +64,10 @@ public final class InfoEndpoint implements PathHandler {
 				return;
 			}
 
+			if (isRetiredKeySoundPath(path)) {
+				respond(exchange, 404, "接口已移除：请改用 GET /aif/sound\n");
+				return;
+			}
 			if (isInfoPath(path)) {
 				handleInfo(exchange);
 				return;
@@ -75,12 +80,30 @@ public final class InfoEndpoint implements PathHandler {
 				handleMessages(exchange);
 				return;
 			}
-			if (isSoundPath(path)) {
-				handleSounds(exchange);
+			int allWindow = requestedWindow(path, "/allsound");
+			if (allWindow < 0) {
+				respondInvalidWindow(exchange);
 				return;
 			}
-			if (isKeySoundPath(path)) {
-				handleKeySounds(exchange);
+			if (allWindow > 0) {
+				handleAllSounds(exchange, allWindow);
+				return;
+			}
+			if (isAllSoundPath(path)) {
+				handleAllSounds(exchange, 5);
+				return;
+			}
+			int soundWindow = requestedWindow(path, "/sound");
+			if (soundWindow < 0) {
+				respondInvalidWindow(exchange);
+				return;
+			}
+			if (soundWindow > 0) {
+				handleSounds(exchange, soundWindow);
+				return;
+			}
+			if (isSoundPath(path)) {
+				handleSounds(exchange, 5);
 				return;
 			}
 			if (isWorldPath(path)) {
@@ -89,7 +112,7 @@ public final class InfoEndpoint implements PathHandler {
 			}
 			respond(exchange, 200, Help.text());
 		} catch (Exception e) {
-			LOG.log(Level.WARNING, "request failed", e);
+			LOG.warn("request failed", e);
 			respond(exchange, 500, "internal error: " + e + "\n");
 		}
 		// the provider closes the exchange
@@ -111,8 +134,45 @@ public final class InfoEndpoint implements PathHandler {
 		return "/sound".equals(path) || "/sound.txt".equals(path) || "/sounds".equals(path);
 	}
 
-	private static boolean isKeySoundPath(String path) {
+	private static boolean isAllSoundPath(String path) {
+		return "/allsound".equals(path) || "/allsound.txt".equals(path)
+				|| "/allsounds".equals(path) || "/sound/all".equals(path)
+				|| "/soundall".equals(path);
+	}
+
+	/** Paths of the removed important-sound endpoint; they answer 404 instead of the manual. */
+	private static boolean isRetiredKeySoundPath(String path) {
 		return "/keysnd".equals(path) || "/keysnd.txt".equals(path) || "/keysounds".equals(path);
+	}
+
+	/**
+	 * Decodes the numeric window in {@code <prefix>/<seconds>s}; returns 0 when the path does not
+	 * have that shape and -1 when it is numeric but not one of the supported windows.
+	 */
+	private static int requestedWindow(String path, String prefix) {
+		String start = prefix + "/";
+		if (!path.startsWith(start) || !path.endsWith("s")) {
+			return 0;
+		}
+		String digits = path.substring(start.length(), path.length() - 1);
+		if (digits.isEmpty()) {
+			return 0;
+		}
+		for (int i = 0; i < digits.length(); i++) {
+			if (!Character.isDigit(digits.charAt(i))) {
+				return 0;
+			}
+		}
+		try {
+			int window = Integer.parseInt(digits);
+			return SoundLog.isAllowedWindow(window) ? window : -1;
+		} catch (NumberFormatException e) {
+			return -1;
+		}
+	}
+
+	private static void respondInvalidWindow(HttpExchange exchange) throws IOException {
+		respond(exchange, 400, "invalid sound window: use 5s, 10s or 30s\n");
 	}
 
 	private static boolean isWorldPath(String path) {
@@ -135,18 +195,18 @@ public final class InfoEndpoint implements PathHandler {
 		handleDrain(exchange, "chat messages", provider::messages);
 	}
 
-	private void handleSounds(HttpExchange exchange) throws IOException {
-		handleDrain(exchange, "sound events", provider::sounds);
+	private void handleSounds(HttpExchange exchange, int windowSeconds) throws IOException {
+		handleDrain(exchange, "sound events", () -> provider.sounds(windowSeconds));
 	}
 
-	private void handleKeySounds(HttpExchange exchange) throws IOException {
-		handleDrain(exchange, "important sounds", provider::keySounds);
+	private void handleAllSounds(HttpExchange exchange, int windowSeconds) throws IOException {
+		handleDrain(exchange, "all sound events", () -> provider.allSounds(windowSeconds));
 	}
 
 	/**
 	 * Reads and drains one of the since-last-time backlogs ({@code /msg}, {@code /sound},
-	 * {@code /keysnd}). A {@code HEAD} is rejected instead of honoured: it would consume the backlog
-	 * (the drain happens while building the body) and then throw the body away.
+	 * {@code /allsound}). A {@code HEAD} is rejected instead of honoured: it would consume the
+	 * backlog (the drain happens while building the body) and then throw the body away.
 	 */
 	private void handleDrain(HttpExchange exchange, String what, Supplier<String> snapshot)
 			throws IOException {
@@ -174,7 +234,7 @@ public final class InfoEndpoint implements PathHandler {
 		try {
 			body = snapshot.get();
 		} catch (RuntimeException e) {
-			LOG.log(Level.WARNING, what + " failed", e);
+			LOG.warn(what + " failed", e);
 			respond(exchange, 500, what + " failed: " + e + "\n");
 			return;
 		}

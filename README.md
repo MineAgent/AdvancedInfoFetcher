@@ -1,6 +1,6 @@
 # MC Advanced Info Fetch (AdvancedInfoFetcher)
 
-Minecraft **26.2 / 26.3**（Fabric）客户端只读信息接口：把玩家状态用纯文本吐出来，方便脚本/命令行读取。
+Minecraft **26.3**（Fabric）客户端只读信息接口：把玩家状态用纯文本吐出来，方便脚本/命令行读取。
 
 这个模组是从 [mcctl](https://github.com/MineAgent/mcctl) 里拆出来的 `/info` 功能，
 独立成一个模组，挂在 **MGHttpdProvider** 的共享 HTTP 服务（`127.0.0.1:3420`）的 `/aif` 前缀下，和 mcctl（`/ctl`）共用一个端口。
@@ -15,10 +15,10 @@ GET /aif/world       世界信息：维度/时间/天数/游戏刻/天气
                      （别名 /aif/dimension、/aif/world.txt）
 GET /aif/msg         聊天信息：自上次请求 /aif/msg 以来聊天栏出现的一切
                      （别名 /aif/chat、/aif/msg.txt）
-GET /aif/sound       声音信息：自上次请求 /aif/sound 以来客户端播放的所有声音
-                     （别名 /aif/sounds、/aif/sound.txt）
-GET /aif/keysnd      重要声音：同 /aif/sound，但过滤掉脚步/音乐/ambient/ui/天气
-                     （与 /aif/sound 共用队列，读取同样清空；别名 /aif/keysounds、/aif/keysnd.txt）
+GET /aif/sound       声音信息：字幕声音，不含背景声；默认最近 5 秒
+                     （窗口 /aif/sound/5s、/10s、/30s；别名 /aif/sounds、/aif/sound.txt）
+GET /aif/allsound    全部声音：同 /aif/sound，但包含背景声，与 /aif/sound 共用队列
+                     （窗口 /aif/allsound/5s、/10s、/30s；别名 /aif/sound/all）
 ```
 
 `GET http://127.0.0.1:3420/` 由 MGHttpdProvider 提供，列出当前挂载的所有 endpoint。
@@ -30,13 +30,15 @@ curl http://127.0.0.1:3420/aif/inventory
 curl http://127.0.0.1:3420/aif/world
 curl http://127.0.0.1:3420/aif/msg
 curl http://127.0.0.1:3420/aif/sound
-curl http://127.0.0.1:3420/aif/keysnd
+curl http://127.0.0.1:3420/aif/sound/10s
+curl http://127.0.0.1:3420/aif/allsound/30s
 ./aifetch info
 ./aifetch inventory
 ./aifetch world
 ./aifetch msg
 ./aifetch sound
-./aifetch keysnd
+./aifetch sound 10s
+./aifetch allsound 30s
 ```
 
 ## 输出格式
@@ -187,52 +189,88 @@ definitely_not_a_command<--[此处]
   `addClientSystemMessage` / `addServerSystemMessage` / `addPlayerMessage` 都会汇聚到这里，
   所以指令反馈、模组输出、报错一个不漏，并且**只记一次**。
 
-`GET /aif/sound`：
+`GET /aif/sound`（默认最近 5 秒，同时过滤背景声）：
+
+可选的时间窗口（两条声音路径都支持）：
+
+| 路径 | 时间窗口 |
+| --- | --- |
+| `/aif/sound`、`/aif/sound/5s` | 最近 5 秒（默认） |
+| `/aif/sound/10s` | 最近 10 秒 |
+| `/aif/sound/30s` | 最近 30 秒 |
+| `/aif/allsound`、`/aif/allsound/5s` | 最近 5 秒（默认） |
+| `/aif/allsound/10s` | 最近 10 秒 |
+| `/aif/allsound/30s` | 最近 30 秒 |
+
+只接受 5s、10s、30s；例如 `/aif/sound/15s` 返回 `400`。
 
 ```
-minecraft:block.stone.break 1.00 0.80
-minecraft:entity.player.step 0.30 1.10
-minecraft:block.stone.break 1.00 1.05
-minecraft:block.stone.place 1.00 0.90
+方块：被破坏 左 1.25
+苦力怕：嘶~ 中 4.00
+末影人：传送 右 0.10
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `<声音ID>` | 声音事件的命名空间 ID（`SoundInstance#getIdentifier()`），例如 `minecraft:block.stone.break` |
-| `<音量>` | 该声音实例请求的音量（`SoundInstance#getVolume()`），保留 2 位小数 |
-| `<音高>` | 该声音实例请求的音高（`SoundInstance#getPitch()`），保留 2 位小数 |
-| 顺序 | 按实际播放的先后顺序，**每播放一次一行**（同一个声音播放两次就是两行） |
-| 范围 | **只包含上一次 `GET /sound` 之后新播放的声音**，读取即清空 |
-| 空结果 | 没有新声音时返回 `200` + 空正文 |
-| 溢出 | 缓存上限 16384 条；溢出时最早的会被丢弃，下一次输出第一行是 `注意：声音过多，缓冲区已丢弃 <数量> 条早期声音` |
+| `<字幕文本>` | 原版隐藏式字幕为该声音显示的字幕文本，取自游戏当前语言的 `Component#getString()`，如 `方块：被破坏` |
+| `<左\|中\|右>` | 播放开始时声音相对玩家的方位；`中` 对应原版不画箭头的情况 |
+| `<秒数>` | 从播放开始到**本次读取**的间隔，单位秒，保留 2 位小数 |
+| 顺序 | 按实际播放的先后顺序，每播放一次一行；相同字幕播放多次就是多行，不合并 |
+| 范围 | 只包含上一次读取之后新开始播放、带非空字幕文本、年龄不超过所选窗口、且不是背景声的声音；任何一次读取都清空整队 |
+| 空结果 | 没有新声音且没有其他提示时返回 `200` + 空正文 |
+| 过期 | 年龄超过 30 秒的记录不输出；窗口小于 30 秒时，窗口外但尚未满 30 秒的记录也不输出，并随整队清空 |
+| 历史不足 | 距上一次读取不足本次窗口时，开头提示 `注意：请求最近 <窗口> 秒，但自上次读取只过去 <秒数> 秒；更早的记录已被清空` |
+| 溢出 | 缓存上限 16384 条；溢出时最早的会被丢弃，之后输出开头会多一行 `注意：声音过多，缓冲区已丢弃 <数量> 条早期声音` |
 
-* `<音量>` 是**请求音量**，不会因为距离变远而变小，也不含声音设置里分类音量的影响；
-  想知道"大概多远"要用别的信息，这个数值本身不反映衰减。
-* 只记录声音引擎**真正开始播放**的音效（含 `STARTED_SILENTLY`）：未知音效、空音效、
-  音频未加载完成、以及音量算出为 0 而被跳过的都不会出现。
-* 环境音（`minecraft:ambient.*`）、脚步（`minecraft:entity.player.step`）出现得很频繁，
-  轮询间隔别拉太长，否则一次会读到很多行。
+* **只记录字幕声音，但不要求打开字幕设置**：声音事件解析后带非空字幕文本才会进入队列；
+  客户端选项里关闭隐藏式字幕，接口仍照常记录。
+* 默认过滤以下**背景声**：脚步（路径以 `.step` 结尾）、音乐（`music.*`、`music_disc.*`）、
+  环境音（`ambient.*`）、UI（`ui.*`）、天气（`weather.*`）。其余声音全部输出，不合并。
+  过滤按声音事件的命名空间 ID 判断，即使它们带字幕也不出现在 `/aif/sound`。
+* 每条记录在 30 秒内保持不变，不会因暂停或转动视角而消失或改写；读取时只输出年龄不超过
+  所选窗口的记录，然后清空整个队列。30 秒仍是记录的最长保留期。
+* 任何读取都会清空队列，包括没有输出的背景记录、窗口外记录和空结果读取。因此先读 5 秒后，
+  5～30 秒的旧记录不会留给之后的 10/30 秒查询；想读更长窗口必须在这次直接指定。
+* **历史不足提示**：只要之前真正读取过，且距上一次读取不足本次请求的窗口，输出开头就会多一行
+  `注意：请求最近 30 秒，但自上次读取只过去 10.23 秒；更早的记录已被清空`。
+  上一次读取走的是 `/sound` 还是 `/allsound`、窗口是多少都不影响。提示中的秒数向下截到
+  2 位小数。空结果读取也算一次读取；第一次读取没有该基准。
+  默认 5 秒同样适用：如果轮询间隔短于 5 秒，每次读取都会先出现这一行。
+* 提示固定按“历史不足、超过 30 秒、缓冲区溢出、声音记录”的顺序输出。
+  没有超过 30 秒的记录时不会出现过期提示；窗口本身小于 30 秒而被排除的记录不算过期。
+* 秒数使用单调时钟计时，不受调整系统时间影响；从播放开始到读取之间的游戏暂停时间也计入。
+* 方位在播放开始时确定，沿用原版字幕的算法：声音落在视线正前方（前向点乘大于 0.5）时
+  原版不画箭头，记为 `中`；否则看右方向点乘，大于 0 为 `右`，小于 0 为 `左`，等于 0
+  （例如正上方或就在玩家处）也记为 `中`。因此 `中` 包含原版不画箭头的前方扇区，
+  不只是正中一条线。
+* 字幕文本只输出纯文本，保留原字幕里的空格。解析时最后两个空白分隔字段分别是方位和秒数，
+  其余部分都是字幕文本；字幕内的换行会转义成字面量 `\r` / `\n`，保证每条记录严格一行。
+* 只记录声音引擎**真正开始播放**的音效（含 `STARTED_SILENTLY`）：没有字幕、未知音效、空音效、
+  音频未加载完成，以及音量算出为 0 而最终被跳过的都不会出现。
+* 抓取点挂在 `SoundEngine#play` 返回处（Mixin），从本次调用已经解析好的声音事件取字幕，
+  不再次解析声音实例。`SoundManager#play`、延迟播放和 `tickInGameSound` 都经过这里。
 * `HEAD /sound` 返回 `405`，理由和 `/msg` 一样。
-* 抓取点挂在 `SoundEngine#play` 上（Mixin），这是 `SoundManager#play`、延迟播放和
-  `tickInGameSound` 共同的汇聚点，所以每个真正播放的声音**只记一次**。
+* 旧的 `/aif/keysnd`、`/aif/keysnd.txt`、`/aif/keysounds` 已移除，请求它们返回 `404`；
+  需要过滤后的声音用 `/aif/sound`，需要全部声音用 `/aif/allsound`。
 
-`GET /aif/keysnd`：
+`GET /aif/allsound`：
 
-和 `/sound` 完全一样的行格式，但只输出**重要**声音，把这几类过滤掉：
+行格式、窗口选择、5/10/30 秒限制、历史不足提示、30 秒过期、16384 条上限、方位和计时规则
+都和 `/aif/sound` 完全相同，区别只是**不过滤背景声**。例如：
 
-| 过滤掉的类别 | 规则 |
-| --- | --- |
-| 脚步 | 路径以 `.step` 结尾（`minecraft:block.stone.step`、`minecraft:entity.zombie.step` 等） |
-| 音乐 | `music.*`（含 `music.overworld.*`、`music.nether.*`）、`music_disc.*` |
-| 环境音 | `ambient.*` |
-| UI 音效 | `ui.*` |
-| 天气音效 | `weather.*` |
+```
+方块：被破坏 左 10.25
+脚步声 中 9.80
+音乐 中 8.50
+苦力怕：嘶~ 右 3.00
+```
 
-其余全部保留：破坏/放置方块、挖掘命中、怪物叫声、爆炸、开关门、拾取、受伤等。
-
-* **和 `/sound` 共用同一个队列**：先读的那个把队列清空，另一个就读不到了。
-  想要"全部"就只读 `/sound`，想要"重点"就只读 `/keysnd`，不要两个混着读。
-* 缓存上限、溢出提示、`HEAD` 返回 `405` 都和 `/sound` 一致。
+* 默认路径和别名是 `/aif/allsound`、`/aif/sound/all`、`/aif/allsounds`、`/aif/allsound.txt`、`/aif/soundall`，都读取 5 秒；
+  更长的窗口用 `/aif/allsound/10s` 或 `/aif/allsound/30s`。
+* **和 `/aif/sound` 共用同一个队列**：`/aif/sound` 读取时也会清空整个队列，包括被它过滤掉、
+  没有输出的背景记录；反过来先读 `/aif/allsound` 后，`/aif/sound` 也读不到旧记录。
+  要全部声音就只读 `/aif/allsound`，平时只读 `/aif/sound`，不要连续读两个。
+* `HEAD /allsound` 同样返回 `405`。
 
 `GET /aif/world`：
 
@@ -252,7 +290,7 @@ minecraft:block.stone.place 1.00 0.90
 | `游戏刻` | 世界创建以来的总 tick 数（`Level#getGameTime()`） |
 | `天气` | `clear` / `rain` / `thunder` |
 
-* 26.2 把旧的 `dayTime` 换成了 world clock 体系；这里读的是**主世界时钟**
+* Minecraft 用 world clock 体系取代了旧的 per-level `dayTime`；这里读的是**主世界时钟**
   （`Level#getOverworldClockTime()`），它才是驱动昼夜的那个。
 * `天气` 取客户端**当前渲染状态**（`isRaining` / `isThundering` 基于雨/雷等级阈值），
   所以 `/weather rain|thunder|clear` 之后有约 5 秒的过渡，不会立刻翻转。
@@ -263,21 +301,26 @@ minecraft:block.stone.place 1.00 0.90
 
 ### 退出时不再写崩溃报告
 
-已挪到 MGHttpdProvider：共享 HTTP 服务的 `HTTP-Dispatcher` 是非 daemon 线程，关游戏时若不显式结束 JVM，
-Minecraft 的 post-main 看门狗会在 15 秒后写一份 `Client shutdown from post-main` 崩溃报告。
-provider 的 `ClientExitWatcher` 守候渲染线程，线程结束后停服务并 `System.exit(0)`。
+已挪到 MGHttpdProvider：共享 HTTP 服务的 `HTTP-Dispatcher` 是非 daemon 线程；provider 的
+`ClientExitWatcher` 守候渲染线程，线程结束后停掉自己的服务，`HTTP-Dispatcher` 随之消失。
+它**不调用 `System.exit`**，JVM 在自己的非 daemon 线程都结束后自然退出，正常退出不会产生
+`Client shutdown from post-main` 崩溃报告。
+
+别的模组留下的非 daemon 线程（例如 Baritone 的 worker pool）会拖住 JVM，15 秒后原版看门狗
+照实写报告并 `System.exit(-8)`；这是 provider 有意不替别人兜底，那类模组要自己收尾
+（Baritone 有专门的 MGBaritoneCrashGuard）。
 细节见 [MGHttpdProvider 的 README](https://github.com/MineAgent/HttpdProvider)——本模组不再自己起服务，
 也就不再持有这段逻辑。
 
 ## 构建 / 安装
 
-需要 JDK 25（Minecraft 26.2 / 26.3 要求）。26.1 起官方代码不再混淆，所以 Loom 不需要 mappings 配置。
+需要 JDK 25（Minecraft 26.3 要求）。26.1 起官方代码不再混淆，所以 Loom 不需要 mappings 配置。
 编译依赖 MGHttpdProvider 的 API jar（`libs/httpdprovider-1.0.jar`，已在仓库里）；重新生成它：在
 [HttpdProvider 仓库](https://github.com/MineAgent/HttpdProvider) 跑 `./gradlew build`，把
 `build/libs/httpdprovider-1.0.jar` 复制到本仓库的 `libs/`。它是 `compileOnly`，不会被打进本模组的 jar。
 
 ```bash
-./gradlew build      # 产物: build/libs/advanced-info-fetch-1.7.1.jar
+./gradlew build      # 产物: build/libs/advanced-info-fetch-1.8.0.jar
 ```
 
 把 jar **和 MGHttpdProvider 的 jar（`httpdprovider-1.0.jar`，必需）**一起放进 `.minecraft/mods/`，
@@ -297,18 +340,20 @@ Mixin 由 Fabric Loader 自带（`advanced-info-fetch.mixins.json`）。
 src/main/java/com/example/aif/
   AdvancedInfoFetchMod.java  Fabric 客户端入口, 把 /aif 注册到 MGHttpdProvider
   InfoEndpoint.java          /aif 前缀下的只读 endpoint (只接受 GET/HEAD)
-  InfoProvider.java          数据来源抽象 (info / inventory / messages / sounds / keySounds / world)
+  InfoProvider.java          数据来源抽象 (info / inventory / messages / sounds / world)
   PlayerInfoProvider.java    读取玩家坐标/方位/目标方块/光照/生命值/效果/背包/熔炉/箱子/世界状态 (Minecraft 相关代码都在这里)
-  LineBuffer.java            有界线程安全行缓冲: push / 整体 drain / 过滤 drain, 溢出提示 (无 Minecraft 依赖)
+  LineBuffer.java            有界线程安全行缓冲: push / 整体 drain, 溢出提示 (无 Minecraft 依赖)
   ChatLog.java               聊天记录缓冲: 抓取方 push, GET /msg drain
-  SoundLog.java              声音记录缓冲: 每行 "声音ID 音量 音高", GET /sound 全给, GET /keysnd 过滤
+  SoundLog.java              字幕声音队列: 字幕/方位/开始时间, 读取时算年龄并清空 (无 Minecraft 依赖)
+  SoundRecorder.java         从已解析的声音事件取字幕, 按原版算法判定左右/中
   Help.java                  GET /aif/ 返回的使用说明
 src/main/java/com/example/aif/mixin/
   ChatComponentMixin.java    注入 ChatComponent#addMessage, 把每条聊天栏消息交给 ChatLog
-  SoundEngineMixin.java      注入 SoundEngine#play, 把每个真正播放的声音交给 SoundLog
+  SoundEngineMixin.java      注入 SoundEngine#play, 把真正播放的字幕声音交给 SoundRecorder
 src/main/resources/
   advanced-info-fetch.mixins.json  Mixin 配置
 tools/VerifyServer.java      脱离游戏验证 HTTP 层 (假数据源)
+tools/VerifySoundLog.java    脱离游戏验证声音队列、窗口选择、历史不足提示、过滤、读取计时、过期与溢出
 aifetch                      命令行封装脚本
 libs/httpdprovider-1.0.jar   MGHttpdProvider 的 API (编译用, compileOnly)
 ```
@@ -316,20 +361,33 @@ libs/httpdprovider-1.0.jar   MGHttpdProvider 的 API (编译用, compileOnly)
 脱离游戏验证 HTTP 层：
 
 ```bash
-javac --release 25 -encoding UTF-8 -d /tmp/aif-verify -cp libs/httpdprovider-1.0.jar \
-  src/main/java/com/example/aif/{InfoProvider,InfoEndpoint,Help,LineBuffer}.java tools/VerifyServer.java
-java -cp /tmp/aif-verify:libs/httpdprovider-1.0.jar VerifyServer
+LOG4J_API=$(find ~/.gradle/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-api \
+  -name 'log4j-api-*.jar' | sort -V | tail -1)
+javac --release 25 -encoding UTF-8 -d /tmp/aif-verify -cp "libs/httpdprovider-1.0.jar:$LOG4J_API" \
+  src/main/java/com/example/aif/{InfoProvider,InfoEndpoint,Help,LineBuffer,SoundLog}.java tools/VerifyServer.java
+java -cp "/tmp/aif-verify:libs/httpdprovider-1.0.jar:$LOG4J_API" VerifyServer
 curl http://127.0.0.1:3420/
 curl http://127.0.0.1:3420/aif/info
 curl http://127.0.0.1:3420/aif/inventory
 curl http://127.0.0.1:3420/aif/world
 curl http://127.0.0.1:3420/aif/msg
 curl http://127.0.0.1:3420/aif/sound
-curl http://127.0.0.1:3420/aif/keysnd
+curl http://127.0.0.1:3420/aif/allsound
+curl http://127.0.0.1:3420/aif/sound/10s
+curl http://127.0.0.1:3420/aif/allsound/30s
 ```
 
-26.2 / 26.3 都用同一份 `advanced-info-fetch-1.7.1.jar` 实测过：26.3 上 `/aif/info`、`/aif/world`、
-`/aif/inventory`、`/aif/msg` 返回正常，mixin（ChatComponent / SoundEngine）无注入错误。
+脱离游戏验证声音队列：
+
+```bash
+javac --release 25 -encoding UTF-8 -d /tmp/aif-sound-verify \
+  src/main/java/com/example/aif/{SoundLog,LineBuffer}.java tools/VerifySoundLog.java
+java -cp /tmp/aif-sound-verify com.example.aif.VerifySoundLog
+```
+
+26.3 上用 `advanced-info-fetch-1.8.0.jar` 实测过：`/aif/info`、`/aif/world`、
+`/aif/inventory`、`/aif/msg` 返回正常，mixin（ChatComponent / SoundEngine）无注入错误；
+`/aif/sound` 的字幕文本、左右/中方位、读取时秒数、30 秒内等待仍保留、读取后清空也已进游戏验证。
 
 ## 许可证
 

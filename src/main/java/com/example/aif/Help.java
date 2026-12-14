@@ -12,7 +12,7 @@ public final class Help {
 
 	public static String text() {
 		return """
-				MC Advanced Info Fetch — Minecraft 客户端信息查询 (Fabric, Minecraft 26.2 / 26.3)
+				MC Advanced Info Fetch — Minecraft 客户端信息查询 (Fabric, Minecraft 26.3)
 				============================================================
 				挂载地址: http://127.0.0.1:3420/aif
 				HTTP 服务由 MGHttpdProvider 提供, 它把各模组挂在 3420 端口的不同前缀下;
@@ -25,11 +25,10 @@ public final class Help {
 				                        (纯文本, 每行一条; 别名: /aif/inv, /aif/inventory.txt)
 				  GET  /aif/msg         返回自上次 GET /aif/msg 以来聊天栏出现的所有信息
 				                        (纯文本, 每行一条; 别名: /aif/chat, /aif/msg.txt)
-				  GET  /aif/sound       返回自上次 GET /aif/sound 以来客户端播放的所有声音
-				                        (纯文本, 每行一条; 别名: /aif/sounds, /aif/sound.txt)
-				  GET  /aif/keysnd      同 /aif/sound 但只返回"重要"声音 (过滤脚步/音乐/ambient/ui/天气)
-				                        (纯文本, 每行一条; 与 /aif/sound 共用队列, 读取同样清空;
-				                         别名: /aif/keysounds, /aif/keysnd.txt)
+				  GET  /aif/sound       返回字幕声音, 不含背景声; 默认最近 5 秒
+				                        (窗口: /aif/sound/5s, /10s, /30s; 别名: /aif/sounds, /aif/sound.txt)
+				  GET  /aif/allsound    同 /aif/sound, 但包含全部背景声 (与 /aif/sound 共用队列)
+				                        (窗口: /aif/allsound/5s, /10s, /30s; 别名: /aif/sound/all)
 				  GET  /aif/world       返回当前维度/时间/天数/游戏刻/天气
 				                        (纯文本, 每行一条; 别名: /aif/dimension, /aif/world.txt)
 
@@ -80,18 +79,37 @@ public final class Help {
 				  没有任何新消息时返回空内容 (200, 正文为空)
 
 				/aif/sound 输出格式
-				  <声音ID> <音量> <音高>            (每播放一次输出一行, 按播放顺序)
-				                                    (音量/音高保留 2 位小数, 例: minecraft:block.stone.break 1.00 0.80)
-				  注意：声音过多，缓冲区已丢弃 <数量> 条早期声音   (仅当缓冲区溢出时出现在第一行)
+				  <字幕文本> <左|中|右> <秒数>      (每播放一次输出一行, 按播放顺序)
+				                                    (例: 方块：被破坏 左 1.25; 秒数保留 2 位小数)
+				  注意：请求最近 <窗口> 秒，但自上次读取只过去 <秒数> 秒；更早的记录已被清空
+				  注意：已丢弃 <数量> 条超过 30 秒的声音          (仅当有记录超过 30 秒时出现)
+				  注意：声音过多，缓冲区已丢弃 <数量> 条早期声音   (仅当缓冲区溢出时出现)
 				  没有任何新声音时返回空内容 (200, 正文为空)
 
-				/aif/keysnd 输出格式
-				  和 /aif/sound 完全一样的行格式, 但只输出"重要"声音
-				  被过滤掉(不输出)的: 脚步(*.step)、音乐(music.* / music_disc.*)、
-				                      ambient.*、UI 音效(ui.*)、天气音效(weather.*)
-				  其余全部输出, 例如方块破坏/放置、怪物叫声、爆炸、开关门、拾取等
-				  与 /aif/sound 共用同一个队列: 谁先读谁拿走, 读完整队清空
-				  没有任何新声音时返回空内容 (200, 正文为空)
+				  窗口只能是 5s / 10s / 30s; 默认是 5s; 其他数字路径返回 400
+				  只输出年龄不超过所选窗口的记录, 超出的记录不输出; 30 秒是记录的最长保留期
+				  每次读取都取走并清空整个队列, 包括没输出的记录; 先读 5 秒后旧记录不会留给后续
+				  上一条"历史不足"提示: 只要上一次真正读取过, 且距现在不足本次窗口就出现
+				  所以轮询间隔如果短于默认 5 秒, 每次读取也会多这一行; 第一次读取没有该提示
+				  空结果的读取同样算一次读取, 会更新下次计算历史的起点
+				  提示的秒数向下截到 2 位小数; 上一次读取是哪个接口/窗口都算数
+				  提示顺序: 历史不足、超过 30 秒、缓冲区溢出、声音记录
+
+				  只记录原版隐藏式字幕会显示的声音: 声音事件带有非空字幕文本, 且声音实际开始播放
+				  /aif/sound 会过滤掉背景声: 脚步(*.step)、音乐(music.* / music_disc.*)、
+				  ambient.*、UI(ui.*)、天气(weather.*); 其余声音全部输出
+				  同字幕多次播放就是多行, 不合并; 不要求打开客户端的隐藏式字幕设置, 不开字幕也会记录
+				  字幕取自游戏当前语言, 只输出纯文本; 行内的换行会转义成 \\r / \\n
+				  方位在播放开始时确定: 字幕箭头朝右为"右"、朝左为"左"、原版不画箭头为"中"
+				  (声音在视线正前方扇区时原版不画箭头, 因而也输出"中"; 方位之后不再改写)
+				  秒数 = 播放开始到本次读取的时间间隔, 在读取时计算; 包含游戏暂停的时间
+				  缓存在内存里, 上限 16384 条; 超过时丢弃最早的记录并在下次输出提示
+
+				/aif/allsound 输出格式
+				  行格式、窗口选择、5/10/30 秒限制、历史不足提示、30 秒上限都与 /aif/sound 相同
+				  区别是 /aif/allsound 不过滤背景声, 也不合并相同字幕
+				  与 /aif/sound 共用同一个队列: 谁先读, 谁就取走并清空整队
+				  想要全部声音就只读 /aif/allsound; 想要精简输出就只读 /aif/sound
 
 				/aif/world 输出格式
 				  维度：<命名空间ID>
@@ -107,18 +125,21 @@ public final class Help {
 				  curl http://127.0.0.1:3420/aif/inventory
 				  curl http://127.0.0.1:3420/aif/msg
 				  curl http://127.0.0.1:3420/aif/sound
-				  curl http://127.0.0.1:3420/aif/keysnd
+				  curl http://127.0.0.1:3420/aif/sound/10s
+				  curl http://127.0.0.1:3420/aif/allsound/30s
 				  curl http://127.0.0.1:3420/aif/world
 				  ./aifetch info
 				  ./aifetch inventory
 				  ./aifetch msg
 				  ./aifetch sound
-				  ./aifetch keysnd
+				  ./aifetch sound 10s
+				  ./aifetch allsound 30s
 				  ./aifetch world
 
 				返回
 				  200  纯文本 (Content-Type: text/plain; charset=utf-8)
-				  405  方法不允许 (只支持 GET/HEAD; /aif/msg、/aif/sound、/aif/keysnd 只支持 GET)
+				  400  声音窗口不是 5s/10s/30s
+				  405  方法不允许 (只支持 GET/HEAD; /aif/msg、/aif/sound、/aif/allsound 只支持 GET)
 				  409  游戏客户端还没启动 / 还没进入世界
 				  500  读取玩家信息失败
 
@@ -141,13 +162,17 @@ public final class Help {
 				  只统计聊天栏; 隐藏式字幕(辅助功能里的声音字幕)和动作栏(overlay)提示不在其中
 				  每条消息严格占一行, 消息内自带的换行会转义成 \\n
 				  消息缓存在内存里, 上限 16384 条, 溢出时丢弃最早的并在下次输出提示
-				  /aif/sound 返回的是"上一次 GET /aif/sound 之后"新播放的声音, 读取即清空
-				  /aif/sound 记录声音引擎真正开始播放的音效(含静音启动), 不记未播放的
-				  <音量> 是声音实例请求的音量, 不随距离衰减, 也不含音量设置的影响
-				  环境音/脚步等会频繁出现, 轮询间隔不要拉太长, 否则一次会读到很多行
-				  /aif/keysnd 与 /aif/sound 共用队列: 先读的那个拿到全部/重要声音, 另一个就读不到了
-				  声音缓存在内存里, 上限 16384 条, 溢出时丢弃最早的并在下次输出提示
-				  命令行用法: ./aifetch info | ./aifetch inventory | ./aifetch msg | ./aifetch sound | ./aifetch keysnd | ./aifetch world
+				  /aif/sound 返回的是"上一次读取之后"新开始播放的字幕声音, 读取即清空整队
+				  /aif/sound 默认过滤脚步/音乐/环境/UI/天气等背景声; /aif/allsound 不过滤
+				  /aif/sound 与 /aif/allsound 共用队列: 先读的那个取走全部记录并清空, 另一个就读不到了
+				  不要连续读两个; 需要全部声音时只读 /aif/allsound, 平时只读 /aif/sound
+				  窗口可选 5s/10s/30s, 默认 5s; 每次读取只输出窗口内的记录, 并清空整个队列
+				  距上次读取不足本次窗口时, 输出开头会有"历史不足"提示; 默认 5 秒也会提示
+				  两者都记录声音引擎真正开始播放的音效(含静音启动), 不记最终未启动的
+				  只有带非空字幕文本的声音才会出现; 没有字幕的声音即使播放了也不记录
+				  超过 30 秒的记录不输出; 其余输出年龄并清空; 不合并相同字幕
+				  /aif/keysnd 等旧重要声音路径已移除, 请求会返回 404, 请改用 /aif/sound
+				  命令行用法: ./aifetch info | ./aifetch inventory | ./aifetch msg | ./aifetch sound [5s|10s|30s] | ./aifetch allsound [5s|10s|30s] | ./aifetch world
 				""";
 	}
 }

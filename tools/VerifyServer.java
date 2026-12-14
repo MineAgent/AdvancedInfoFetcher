@@ -10,7 +10,7 @@ import com.example.httpd.HttpdProvider;
  * jar):</p>
  * <pre>
  * javac --release 25 -encoding UTF-8 -d /tmp/aif-verify -cp libs/httpdprovider-1.0.jar \
- *   src/main/java/com/example/aif/{InfoProvider,InfoEndpoint,Help}.java tools/VerifyServer.java
+ *   src/main/java/com/example/aif/{InfoProvider,InfoEndpoint,Help,LineBuffer,SoundLog}.java tools/VerifyServer.java
  * java -cp /tmp/aif-verify:libs/httpdprovider-1.0.jar VerifyServer
  * </pre>
  */
@@ -47,24 +47,27 @@ public final class VerifyServer {
 		}
 
 		@Override
-		public String sounds() {
+		public String sounds(int windowSeconds) {
 			if (soundsDrained) {
 				return "";
 			}
 			soundsDrained = true;
-			return "minecraft:block.stone.break 1.00 0.80\n"
-					+ "minecraft:entity.player.step 0.30 1.10\n"
-					+ "minecraft:music.overworld.jungle 1.00 1.00\n";
+			return "窗口：" + windowSeconds + "s\n"
+					+ "方块：被破坏 左 1.25\n"
+					+ "苦力怕：嘶~ 中 4.00\n";
 		}
 
 		@Override
-		public String keySounds() {
-			// Shares the queue with sounds(): the same flag makes either call consume the backlog.
+		public String allSounds(int windowSeconds) {
+			// Shares the queue with sounds(): whichever endpoint is read first consumes the backlog.
 			if (soundsDrained) {
 				return "";
 			}
 			soundsDrained = true;
-			return "minecraft:block.stone.break 1.00 0.80\n";
+			return "窗口：" + windowSeconds + "s\n"
+					+ "方块：被破坏 左 1.25\n"
+					+ "脚步声 中 0.80\n"
+					+ "苦力怕：嘶~ 中 4.00\n";
 		}
 
 		@Override

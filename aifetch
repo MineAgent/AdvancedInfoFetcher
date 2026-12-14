@@ -5,8 +5,8 @@
 #   ./aifetch info         player info + targeted block (GET /aif/info)
 #   ./aifetch inventory    inventory / offhand / armor (GET /aif/inventory)
 #   ./aifetch msg          chat lines since the previous msg call (GET /aif/msg)
-#   ./aifetch sound        sounds played since the previous sound call (GET /aif/sound)
-#   ./aifetch keysnd       only the noteworthy sounds since the previous call (GET /aif/keysnd)
+#   ./aifetch sound [5s|10s|30s]     foreground subtitle sounds, default 5s (GET /aif/sound...)
+#   ./aifetch allsound [5s|10s|30s]  all subtitle sounds, default 5s (GET /aif/allsound...)
 #   ./aifetch world        dimension / time / weather (GET /aif/world)
 #   ./aifetch help         full manual (GET /aif/)
 #
@@ -30,16 +30,36 @@ case "${1:-info}" in
 		curl -sS "$URL/msg"
 		;;
 	sound | sounds | audio)
-		curl -sS "$URL/sound"
+		if [ -z "${2:-}" ]; then
+			curl -sS "$URL/sound"
+		else
+			case "$2" in
+				5s | 10s | 30s) curl -sS "$URL/sound/$2" ;;
+				*)
+					echo "aifetch: sound window must be 5s, 10s or 30s (got '$2')" >&2
+					exit 2
+					;;
+			esac
+		fi
 		;;
-	keysnd | keysounds | key)
-		curl -sS "$URL/keysnd"
+	allsound | allsounds | soundall)
+		if [ -z "${2:-}" ]; then
+			curl -sS "$URL/allsound"
+		else
+			case "$2" in
+				5s | 10s | 30s) curl -sS "$URL/allsound/$2" ;;
+				*)
+					echo "aifetch: allsound window must be 5s, 10s or 30s (got '$2')" >&2
+					exit 2
+					;;
+			esac
+		fi
 		;;
 	world | dimension | time)
 		curl -sS "$URL/world"
 		;;
 	*)
-		echo "aifetch: unknown argument '$1' (use: info | inventory | msg | sound | keysnd | world | help)" >&2
+		echo "aifetch: unknown argument '$1' (use: info | inventory | msg | sound | allsound | world | help)" >&2
 		exit 2
 		;;
 esac

@@ -28,8 +28,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * Reads the local player's state. {@link #info()} reports position, facing, vitals, active effects
@@ -40,7 +40,7 @@ import java.util.logging.Logger;
  * back to the requesting HTTP thread.</p>
  */
 public final class PlayerInfoProvider implements InfoProvider {
-	private static final Logger LOG = Logger.getLogger("aif");
+	private static final Logger LOG = LogManager.getLogger("aif");
 
 	private static Minecraft mc() {
 		return Minecraft.getInstance();
@@ -74,15 +74,15 @@ public final class PlayerInfoProvider implements InfoProvider {
 	}
 
 	@Override
-	public String sounds() {
+	public String sounds(int windowSeconds) {
 		// Same reasoning as messages(): the sound engine appends, the HTTP thread drains.
-		return SoundLog.INSTANCE.drain();
+		return SoundLog.INSTANCE.drain(windowSeconds);
 	}
 
 	@Override
-	public String keySounds() {
-		// Shares SoundLog's queue with sounds(): draining here consumes the backlog for both.
-		return SoundLog.INSTANCE.drainImportant();
+	public String allSounds(int windowSeconds) {
+		// Shares SoundLog's queue with sounds(): either read consumes the backlog for both.
+		return SoundLog.INSTANCE.drainAll(windowSeconds);
 	}
 
 	@Override
@@ -115,7 +115,7 @@ public final class PlayerInfoProvider implements InfoProvider {
 				});
 			}
 		} catch (RuntimeException e) {
-			LOG.log(Level.FINE, "could not queue the snapshot", e);
+			LOG.debug("could not queue the snapshot", e);
 			return null;
 		}
 
@@ -125,7 +125,7 @@ public final class PlayerInfoProvider implements InfoProvider {
 			Thread.currentThread().interrupt();
 			return null;
 		} catch (ExecutionException | TimeoutException e) {
-			LOG.log(Level.WARNING, "snapshot failed", e);
+			LOG.warn("snapshot failed", e);
 			return null;
 		}
 	}
@@ -205,11 +205,10 @@ public final class PlayerInfoProvider implements InfoProvider {
 			return null;
 		}
 
-		// `var` keeps the Minecraft Level out of the imports: java.util.logging.Level is already
-		// imported here for the log calls.
+		// `var` avoids importing the Minecraft Level type just for this local.
 		var level = player.level();
-		// 26.2 replaced the old per-level dayTime with world clocks; the overworld clock is the one
-		// that drives the day/night cycle, so it is what "time" means here.
+		// Minecraft uses world clocks instead of a per-level dayTime; the overworld clock is the
+		// one that drives the day/night cycle, so it is what "time" means here.
 		long dayTime = level.getOverworldClockTime();
 		String weather = level.isThundering() ? "thunder" : level.isRaining() ? "rain" : "clear";
 

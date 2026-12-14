@@ -5,8 +5,8 @@ package com.example.aif;
 
 /**
  * Source of the text returned by {@code GET /info}, {@code GET /inventory}, {@code GET /msg},
- * {@code GET /sound}, {@code GET /keysnd} and {@code GET /world}. Implementations decide how the
- * data is gathered; the HTTP layer does not care.
+ * {@code GET /sound}, {@code GET /allsound} and {@code GET /world}. Implementations decide how
+ * the data is gathered; the HTTP layer does not care.
  */
 public interface InfoProvider {
 	/**
@@ -31,23 +31,24 @@ public interface InfoProvider {
 	String messages();
 
 	/**
-	 * Returns the sounds played since the previous call and forgets them, which is what makes
-	 * {@code GET /sound} report only what is new.
+	 * Returns the non-background subtitle sounds within the requested window and forgets the
+	 * whole sound queue, which is what makes {@code GET /sound} report only what is new.
 	 *
+	 * @param windowSeconds 5, 10 or 30
 	 * @return the body for {@code GET /sound}, one played sound per line, or an empty string when
-	 *         nothing new was played
+	 *         nothing was output
 	 */
-	String sounds();
+	String sounds(int windowSeconds);
 
 	/**
-	 * Like {@link #sounds()} but reports only the noteworthy sounds, sharing the same queue: it
-	 * drains whatever {@code /sound} would have drained, so calling either endpoint consumes the
-	 * backlog for both.
+	 * Like {@link #sounds(int)} but includes background sounds too. Both methods share one queue, so
+	 * whichever is called first consumes the backlog for the other.
 	 *
-	 * @return the body for {@code GET /keysnd}, one noteworthy sound per line, or an empty string
-	 *         when nothing noteworthy was played
+	 * @param windowSeconds 5, 10 or 30
+	 * @return the body for {@code GET /allsound}, one played sound per line, or an empty string
+	 *         when nothing was output
 	 */
-	String keySounds();
+	String allSounds(int windowSeconds);
 
 	/**
 	 * @return the body for {@code GET /world} (dimension, time, weather), or {@code null} when no

@@ -5,7 +5,6 @@ package com.example.aif;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.function.Predicate;
 
 /**
  * A bounded, thread-safe queue of text lines with drain-on-read semantics.
@@ -27,7 +26,7 @@ public final class LineBuffer {
 	private long dropped;
 
 	/**
-	 * @param noun what the lines are called in the overflow notice, e.g. {@code 消息} or {@code 声音}
+	 * @param noun what the lines are called in the overflow notice, e.g. {@code 消息}
 	 */
 	LineBuffer(String noun) {
 		this.noun = noun;
@@ -50,18 +49,6 @@ public final class LineBuffer {
 	 *         empty string when nothing new arrived
 	 */
 	public synchronized String drain() {
-		return drain(line -> true);
-	}
-
-	/**
-	 * Drains the whole buffer but only returns the lines {@code keep} accepts. The buffer is cleared
-	 * either way, which is what lets two endpoints ({@code /sound} and {@code /keysnd}) share one
-	 * queue and both consume it.
-	 *
-	 * @param keep predicate deciding which lines are returned
-	 * @return the accepted lines, one per line, in arrival order
-	 */
-	public synchronized String drain(Predicate<String> keep) {
 		StringBuilder out = new StringBuilder(256);
 
 		if (dropped > 0) {
@@ -71,10 +58,7 @@ public final class LineBuffer {
 		}
 
 		while (!lines.isEmpty()) {
-			String line = lines.removeFirst();
-			if (keep.test(line)) {
-				out.append(line).append('\n');
-			}
+			out.append(lines.removeFirst()).append('\n');
 		}
 
 		return out.toString();
