@@ -1,3 +1,4 @@
+import com.example.aif.BlockLookup;
 import com.example.aif.InfoEndpoint;
 import com.example.aif.InfoProvider;
 import com.example.httpd.HttpdProvider;
@@ -96,6 +97,33 @@ public final class VerifyServer {
 					+ "效果：\n"
 					+ "minecraft:haste 2 95\n"
 					+ "minecraft:speed 1 无限\n";
+		}
+
+		@Override
+		public BlockLookup blockAt(int x, int y, int z) {
+			if (x == 0 && y == 0 && z == 0) {
+				return BlockLookup.noWorld();
+			}
+			if (y == 1000) {
+				return BlockLookup.outOfBounds();
+			}
+			if (x == 100000) {
+				return BlockLookup.chunkNotLoaded();
+			}
+			if (x == 500) {
+				return BlockLookup.failed();
+			}
+			if (x == 12) {
+				return BlockLookup.found("坐标：12 64 -3\n方块：minecraft:air\n"
+						+ "光照：天空光 15（此方块不发光）\n");
+			}
+			if (x == 11) {
+				return BlockLookup.found("坐标：11 64 -3\n方块：minecraft:stone\n"
+						+ "光照：天空光 15（此方块不发光）\n");
+			}
+			return BlockLookup.found("坐标：" + x + " " + y + " " + z + "\n方块：minecraft:oak_stairs\n"
+					+ "属性：facing=east half=bottom shape=straight waterlogged=false\n"
+					+ "光照：14 (方块光 14 / 天空光 0)\n");
 		}
 
 		@Override

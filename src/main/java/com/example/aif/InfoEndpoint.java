@@ -9,8 +9,11 @@ import com.sun.net.httpserver.HttpExchange;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -27,6 +30,8 @@ import org.apache.logging.log4j.Logger;
  *       window; 5 seconds is the default.</li>
  *   <li>{@code GET /aif/allsound} returns all subtitle sounds from the same selectable windows.</li>
  *   <li>{@code GET /aif/world} returns dimension, time and weather.</li>
+ *   <li>{@code GET /aif/block?x=...&y=...&z=...} returns the block state and light at one
+ *       position in the current dimension.</li>
  * </ul>
  *
  * <p>The HTTP server itself (127.0.0.1:3420) belongs to MGHttpdProvider; this class only serves
@@ -34,12 +39,15 @@ import org.apache.logging.log4j.Logger;
  */
 public final class InfoEndpoint implements PathHandler {
 	public static final String PREFIX = "/aif";
-	public static final String NAME = "AdvancedInfoFetcher — 只读状态 (坐标/目标方块/背包/聊天/声音/世界)";
+	public static final String NAME = "AdvancedInfoFetcher — 只读状态 (玩家/坐标方块/背包/聊天/声音/世界)";
+	private static final String BLOCK_USAGE =
+			"usage: GET /aif/block?x=<int>&y=<int>&z=<int> (block coordinates, no decimals or ~)\n";
 
 	/** What the provider's {@code GET /} index lists for this mod. */
 	public static final List<HttpdProvider.Endpoint> ENDPOINTS = List.of(
 			new HttpdProvider.Endpoint("GET", "/aif/", "使用说明"),
 			new HttpdProvider.Endpoint("GET", "/aif/info", "玩家状态与目标方块/光照 (别名 /aif/player)"),
+			new HttpdProvider.Endpoint("GET", "/aif/block", "按坐标查询方块 (x/y/z 参数; 别名 /aif/block.txt)"),
 			new HttpdProvider.Endpoint("GET", "/aif/inventory", "背包与容器 (别名 /aif/inv)"),
 			new HttpdProvider.Endpoint("GET", "/aif/world", "维度/时间/天气 (别名 /aif/dimension)"),
 			new HttpdProvider.Endpoint("GET", "/aif/msg", "上次读取后的聊天 (别名 /aif/chat)"),
@@ -108,6 +116,10 @@ public final class InfoEndpoint implements PathHandler {
 			}
 			if (isWorldPath(path)) {
 				handleWorld(exchange);
+				return;
+			}
+			if (isBlockPath(path)) {
+				handleBlock(exchange);
 				return;
 			}
 			respond(exchange, 200, Help.text());
@@ -179,6 +191,10 @@ public final class InfoEndpoint implements PathHandler {
 		return "/world".equals(path) || "/world.txt".equals(path) || "/dimension".equals(path);
 	}
 
+	private static boolean isBlockPath(String path) {
+		return "/block".equals(path) || "/block.txt".equals(path);
+	}
+
 	private void handleInfo(HttpExchange exchange) throws IOException {
 		respondSnapshot(exchange, "player info", provider::info);
 	}
@@ -189,6 +205,103 @@ public final class InfoEndpoint implements PathHandler {
 
 	private void handleWorld(HttpExchange exchange) throws IOException {
 		respondSnapshot(exchange, "world", provider::world);
+	}
+
+	private void handleBlock(HttpExchange exchange) throws IOException {
+		int[] coordinates;
+		try {
+			coordinates = parseBlockCoordinates(exchange.getRequestURI().getRawQuery());
+		} catch (IllegalArgumentException e) {
+			respond(exchange, 400, "invalid block query: " + e.getMessage() + "\n" + BLOCK_USAGE);
+			return;
+		}
+
+		if (!provider.isReady()) {
+			respond(exchange, 409, "game not ready: " + provider.unavailableReason() + "\n");
+			return;
+		}
+
+		BlockLookup lookup;
+		try {
+			lookup = provider.blockAt(coordinates[0], coordinates[1], coordinates[2]);
+		} catch (RuntimeException e) {
+			LOG.warn("block lookup failed", e);
+			respond(exchange, 500, "block lookup failed: " + e + "\n");
+			return;
+		}
+
+		if (lookup == null) {
+			respond(exchange, 500, "block lookup failed: no result\n");
+			return;
+		}
+		switch (lookup.status()) {
+			case FOUND -> respond(exchange, 200, lookup.body());
+			case NO_WORLD -> respond(exchange, 409, "no world loaded (still on a menu?)\n");
+			case OUT_OF_BOUNDS -> respond(exchange, 400,
+					"block position " + coordinates[0] + " " + coordinates[1] + " " + coordinates[2]
+							+ " is outside this dimension's build height\n");
+			case CHUNK_NOT_LOADED -> respond(exchange, 409,
+					"block is not available: its chunk is not loaded on this client\n");
+			case FAILED -> respond(exchange, 500, "block lookup failed\n");
+		}
+	}
+
+	/**
+	 * Parses exactly the three integer parameters {@code x}, {@code y} and {@code z}; everything
+	 * else is rejected so typos do not silently fall back to a default position.
+	 */
+	private static int[] parseBlockCoordinates(String rawQuery) {
+		if (rawQuery == null || rawQuery.isEmpty()) {
+			throw new IllegalArgumentException("missing x, y and z");
+		}
+
+		Map<String, String> values = new HashMap<>();
+		for (String pair : rawQuery.split("&", -1)) {
+			if (pair.isEmpty()) {
+				throw new IllegalArgumentException("empty query parameter");
+			}
+			int separator = pair.indexOf('=');
+			if (separator < 0) {
+				throw new IllegalArgumentException("query parameter has no value: " + pair);
+			}
+			String name = URLDecoder.decode(pair.substring(0, separator), StandardCharsets.UTF_8);
+			String value = URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8);
+			if (!"x".equals(name) && !"y".equals(name) && !"z".equals(name)) {
+				throw new IllegalArgumentException("unknown parameter '" + name + "'");
+			}
+			if (values.putIfAbsent(name, value) != null) {
+				throw new IllegalArgumentException("duplicate parameter '" + name + "'");
+			}
+		}
+
+		return new int[] {
+				parseCoordinate(values, "x"),
+				parseCoordinate(values, "y"),
+				parseCoordinate(values, "z")
+		};
+	}
+
+	private static int parseCoordinate(Map<String, String> values, String name) {
+		String value = values.get(name);
+		if (value == null) {
+			throw new IllegalArgumentException("missing parameter '" + name + "'");
+		}
+
+		int start = value.startsWith("-") ? 1 : 0;
+		if (start == value.length()) {
+			throw new IllegalArgumentException("parameter '" + name + "' is not an integer");
+		}
+		for (int i = start; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c < '0' || c > '9') {
+				throw new IllegalArgumentException("parameter '" + name + "' is not an integer");
+			}
+		}
+		try {
+			return Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("parameter '" + name + "' is outside the int range");
+		}
 	}
 
 	private void handleMessages(HttpExchange exchange) throws IOException {

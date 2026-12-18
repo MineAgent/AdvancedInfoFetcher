@@ -3,6 +3,7 @@
 #
 #   ./aifetch              player info + targeted block (GET /aif/info)   [same as: ./aifetch info]
 #   ./aifetch info         player info + targeted block (GET /aif/info)
+#   ./aifetch block <x> <y> <z>  block state and light at one position (GET /aif/block?x=..&y=..&z=..)
 #   ./aifetch inventory    inventory / offhand / armor (GET /aif/inventory)
 #   ./aifetch msg          chat lines since the previous msg call (GET /aif/msg)
 #   ./aifetch sound [5s|10s|30s]     foreground subtitle sounds, default 5s (GET /aif/sound...)
@@ -22,6 +23,15 @@ case "${1:-info}" in
 		;;
 	info | player | "")
 		curl -sS "$URL/info"
+		;;
+	block | blocks)
+		if [ "$#" -ne 4 ]; then
+			echo "aifetch: block needs three integer coordinates (got $(( $# > 0 ? $# - 1 : 0 )))" >&2
+			echo "usage: aifetch block <x> <y> <z>" >&2
+			exit 2
+		fi
+		curl -sS --get --data-urlencode "x=$2" --data-urlencode "y=$3" \
+			--data-urlencode "z=$4" "$URL/block"
 		;;
 	inventory | inv | bag)
 		curl -sS "$URL/inventory"
@@ -59,7 +69,7 @@ case "${1:-info}" in
 		curl -sS "$URL/world"
 		;;
 	*)
-		echo "aifetch: unknown argument '$1' (use: info | inventory | msg | sound | allsound | world | help)" >&2
+		echo "aifetch: unknown argument '$1' (use: info | block | inventory | msg | sound | allsound | world | help)" >&2
 		exit 2
 		;;
 esac

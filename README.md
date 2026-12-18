@@ -10,6 +10,8 @@ Minecraft **26.2 / 26.3**（Fabric）客户端只读信息接口：把玩家状�
 GET /aif/            使用说明
 GET /aif/info        玩家信息：坐标/方位/生命值/饱食度/饱和度/状态效果/目标方块/光照
                      （别名 /aif/player、/aif/info.txt）
+GET /aif/block       按坐标查询方块：ID/状态属性/光照（?x=<x>&y=<y>&z=<z>）
+                     （别名 /aif/block.txt）
 GET /aif/inventory   背包物品：主背包/副手/盔甲，以及打开中的熔炉/箱子
                      （别名 /aif/inv、/aif/inventory.txt）
 GET /aif/world       世界信息：维度/时间/天数/游戏刻/天气
@@ -27,6 +29,7 @@ GET /aif/allsound    全部声音：同 /aif/sound，但包含背景声，与 /a
 ```bash
 curl http://127.0.0.1:3420/aif/
 curl http://127.0.0.1:3420/aif/info
+curl 'http://127.0.0.1:3420/aif/block?x=10&y=64&z=-3'
 curl http://127.0.0.1:3420/aif/inventory
 curl http://127.0.0.1:3420/aif/world
 curl http://127.0.0.1:3420/aif/msg
@@ -34,6 +37,7 @@ curl http://127.0.0.1:3420/aif/sound
 curl http://127.0.0.1:3420/aif/sound/10s
 curl http://127.0.0.1:3420/aif/allsound/30s
 ./aifetch info
+./aifetch block 10 64 -3
 ./aifetch inventory
 ./aifetch world
 ./aifetch msg
@@ -103,6 +107,29 @@ minecraft:speed 1 无限
 * 光照取目标方块自身位置，读的是原始方块光/天空光，不做昼夜天空光衰减，也不是命中面相邻位置的光照。
 * 准星命中实体、天空或空气时都算 `未选中`；目标方块被破坏后命中结果尚未刷新也按 `未选中` 处理。
 * `/aif/info` 与 `/aif/player` 返回同一份内容；这是附加字段，旧字段顺序不变。
+
+`GET /aif/block?x=10&y=64&z=-3`：
+
+```text
+坐标：10 64 -3
+方块：minecraft:oak_stairs
+属性：facing=east half=bottom shape=straight waterlogged=false
+光照：天空光 15（此方块不发光）
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `坐标` | 查询的方块坐标（整数） |
+| `方块` | 该位置方块状态的命名空间 ID |
+| `属性` | 方块状态的全部属性，按属性名排序，以空格分隔；没有属性时整行省略 |
+| `光照` | 该位置的原始方块光/天空光，格式和规则与 `/aif/info` 的目标方块相同 |
+
+* `x`、`y`、`z` 必须各出现一次，且只能是十进制整数；缺失、重复、未知参数、小数、相对坐标或超出 `int` 范围都返回 `400`。
+* 空气是已加载的真实方块状态，返回 `200` 和 `minecraft:air`。
+* `y` 超出当前维度的建筑高度返回 `400`；所在区块未加载返回 `409`，正文会明确说明是区块未加载。
+* 只读取客户端当前维度和已加载区块，**不会加载区块或发送数据包**，也不要求服务端安装本模组。未加载的区域因此无法查询。
+* 只返回方块状态和光照，不包含方块实体内容或 NBT；客户端通常拿不到未打开容器的这些数据。
+* 查询完全只读，不消费聊天或声音队列；同一坐标重复查询结果一致，除非世界本身已改变。
 
 `GET /aif/inventory`（只有打开了容器界面时才追加对应段落，否则这两段完全不出现）：
 
@@ -343,8 +370,9 @@ Mixin 由 Fabric Loader 自带（`advanced-info-fetch.mixins.json`）。
 src/main/java/com/example/aif/
   AdvancedInfoFetchMod.java  Fabric 客户端入口, 把 /aif 注册到 MGHttpdProvider
   InfoEndpoint.java          /aif 前缀下的只读 endpoint (只接受 GET/HEAD)
-  InfoProvider.java          数据来源抽象 (info / inventory / messages / sounds / world)
-  PlayerInfoProvider.java    读取玩家坐标/方位/目标方块/光照/生命值/效果/背包/熔炉/箱子/世界状态 (Minecraft 相关代码都在这里)
+  InfoProvider.java          数据来源抽象 (info / inventory / messages / sounds / world / block)
+  BlockLookup.java           坐标方块查询结果: 找到 / 无世界 / 越界 / 区块未加载 / 失败 (无 Minecraft 依赖)
+  PlayerInfoProvider.java    读取玩家坐标/方位/目标方块/光照/生命值/效果/背包/熔炉/箱子/世界状态/指定坐标方块 (Minecraft 相关代码都在这里)
   LineBuffer.java            有界线程安全行缓冲: push / 整体 drain, 溢出提示 (无 Minecraft 依赖)
   ChatLog.java               聊天记录缓冲: 抓取方 push, GET /msg drain
   SoundLog.java              字幕声音队列: 字幕/方位/开始时间, 读取时算年龄并清空 (无 Minecraft 依赖)
@@ -367,10 +395,11 @@ libs/httpdprovider-1.0.jar   MGHttpdProvider 的 API (编译用, compileOnly)
 LOG4J_API=$(find ~/.gradle/caches/modules-2/files-2.1/org.apache.logging.log4j/log4j-api \
   -name 'log4j-api-*.jar' | sort -V | tail -1)
 javac --release 25 -encoding UTF-8 -d /tmp/aif-verify -cp "libs/httpdprovider-1.0.jar:$LOG4J_API" \
-  src/main/java/com/example/aif/{InfoProvider,InfoEndpoint,Help,LineBuffer,SoundLog}.java tools/VerifyServer.java
+  src/main/java/com/example/aif/{InfoProvider,BlockLookup,InfoEndpoint,Help,LineBuffer,SoundLog}.java tools/VerifyServer.java
 java -cp "/tmp/aif-verify:libs/httpdprovider-1.0.jar:$LOG4J_API" VerifyServer
 curl http://127.0.0.1:3420/
 curl http://127.0.0.1:3420/aif/info
+curl 'http://127.0.0.1:3420/aif/block?x=10&y=64&z=-3'
 curl http://127.0.0.1:3420/aif/inventory
 curl http://127.0.0.1:3420/aif/world
 curl http://127.0.0.1:3420/aif/msg

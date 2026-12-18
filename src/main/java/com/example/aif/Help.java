@@ -21,6 +21,8 @@ public final class Help {
 				  GET  /aif/            返回本使用说明
 				  GET  /aif/info        返回玩家坐标/方位/生命值/饱食度/饱和度/状态效果/目标方块/光照
 				                        (纯文本, 每行一条; 别名: /aif/player, /aif/info.txt)
+				  GET  /aif/block       按坐标返回方块 ID/状态属性/光照
+				                        (GET /aif/block?x=<x>&y=<y>&z=<z>; 别名: /aif/block.txt)
 				  GET  /aif/inventory   返回玩家背包/副手/盔甲物品数量, 打开熔炉/箱子时附带其信息
 				                        (纯文本, 每行一条; 别名: /aif/inv, /aif/inventory.txt)
 				  GET  /aif/msg         返回自上次 GET /aif/msg 以来聊天栏出现的所有信息
@@ -49,6 +51,16 @@ public final class Help {
 				  效果：                           (仅有效果时出现, 按效果 ID 排序)
 				  <效果ID> <等级> <剩余秒数>        (永久效果剩余秒数为"无限")
 				  (维度/时间/天气已移到 /aif/world)
+
+				/aif/block?x=<x>&y=<y>&z=<z> 输出格式
+				  坐标：<x> <y> <z>               (整数, 查询的方块坐标)
+				  方块：<命名空间ID>               (如 minecraft:oak_stairs)
+				  属性：<属性名>=<值> ...          (方块状态的全部属性, 按属性名排序; 无属性时整行省略)
+				  光照：与 /aif/info 目标方块的两种格式相同 (方块光/天空光, 0-15)
+				  空气是已加载的真实方块, 返回 200 和 minecraft:air
+				  x/y/z 必须各出现一次, 只能是十进制整数; 不支持小数和相对坐标(~)
+				  只查客户端当前维度和已加载区块; 不加载区块, 不返回方块实体/NBT
+				  未加载区块返回 409; y 超出当前维度建筑高度返回 400
 
 				/aif/inventory 输出格式
 				  背包：                           (主背包 + 快捷栏, 按物品 ID 聚合)
@@ -122,6 +134,7 @@ public final class Help {
 				示例
 				  curl http://127.0.0.1:3420/aif/
 				  curl http://127.0.0.1:3420/aif/info
+				  curl 'http://127.0.0.1:3420/aif/block?x=10&y=64&z=-3'
 				  curl http://127.0.0.1:3420/aif/inventory
 				  curl http://127.0.0.1:3420/aif/msg
 				  curl http://127.0.0.1:3420/aif/sound
@@ -129,6 +142,7 @@ public final class Help {
 				  curl http://127.0.0.1:3420/aif/allsound/30s
 				  curl http://127.0.0.1:3420/aif/world
 				  ./aifetch info
+				  ./aifetch block 10 64 -3
 				  ./aifetch inventory
 				  ./aifetch msg
 				  ./aifetch sound
@@ -138,10 +152,10 @@ public final class Help {
 
 				返回
 				  200  纯文本 (Content-Type: text/plain; charset=utf-8)
-				  400  声音窗口不是 5s/10s/30s
+				  400  声音窗口不是 5s/10s/30s; 方块参数缺失/重复/非整数; y 超出建筑高度
 				  405  方法不允许 (只支持 GET/HEAD; /aif/msg、/aif/sound、/aif/allsound 只支持 GET)
-				  409  游戏客户端还没启动 / 还没进入世界
-				  500  读取玩家信息失败
+				  409  游戏客户端还没启动 / 还没进入世界; 方块所在区块未加载
+				  500  读取玩家信息或查询方块失败
 
 				注意事项
 				  背包是"主背包 + 快捷栏"合并后按命名空间 ID 聚合的总数, 按 ID 排序
@@ -157,6 +171,8 @@ public final class Help {
 				  /aif/world 的时间/天数是主世界时钟; 没有昼夜循环的维度(下界/末地)时间输出"不可用"
 				  天气是客户端当前渲染状态(雨/雷等级阈值), /weather 后约 5 秒过渡完才翻转
 				  数据在客户端主线程(渲染线程)读取, 保证是完整的一帧快照
+				  /aif/block 完全在客户端读取: 不发数据包、不加载区块; 只能看当前维度的已加载区块
+				  /aif/block 返回方块状态和光照, 不包含方块实体内容(容器/NBT 客户端通常拿不到)
 				  /aif/msg 返回的是"上一次 GET /aif/msg 之后"新出现的消息, 读取即清空
 				  /aif/msg 包含聊天栏里的一切: 聊天、指令输出、Baritone 等模组输出、报错
 				  只统计聊天栏; 隐藏式字幕(辅助功能里的声音字幕)和动作栏(overlay)提示不在其中

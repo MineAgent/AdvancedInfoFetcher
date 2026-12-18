@@ -15,10 +15,12 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AbstractFurnaceMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -28,6 +30,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -90,18 +93,26 @@ public final class PlayerInfoProvider implements InfoProvider {
 		return onClientThread(PlayerInfoProvider::worldSnapshot);
 	}
 
+	@Override
+	public BlockLookup blockAt(int x, int y, int z) {
+		BlockLookup result = onClientThread(() -> blockSnapshot(x, y, z));
+		// onClientThread returns null when the client thread cannot produce a snapshot in time;
+		// the snapshot itself never returns null, so this is a real failure, not "no world".
+		return result == null ? BlockLookup.failed() : result;
+	}
+
 	/**
 	 * Runs {@code snapshot} on the client thread and waits for the result.
 	 *
 	 * @return the snapshot text, or {@code null} when it could not be produced
 	 */
-	private static String onClientThread(Supplier<String> snapshot) {
+	private static <T> T onClientThread(Supplier<T> snapshot) {
 		Minecraft minecraft = mc();
 		if (minecraft == null) {
 			return null;
 		}
 
-		CompletableFuture<String> result = new CompletableFuture<>();
+		CompletableFuture<T> result = new CompletableFuture<>();
 		try {
 			if (minecraft.isSameThread()) {
 				result.complete(snapshot.get());
@@ -185,10 +196,19 @@ public final class PlayerInfoProvider implements InfoProvider {
 			return;
 		}
 
+		out.append("目标方块：").append(blockId(state)).append('\n');
+		appendLight(out, level, pos);
+	}
+
+	private static String blockId(BlockState state) {
 		Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+		return id == null ? "unknown" : id.toString();
+	}
+
+	/** Appends the shared light line used by target info and the coordinate lookup. */
+	private static void appendLight(StringBuilder out, Level level, BlockPos pos) {
 		int blockLight = level.getBrightness(LightLayer.BLOCK, pos);
 		int skyLight = level.getBrightness(LightLayer.SKY, pos);
-		out.append("目标方块：").append(id == null ? "unknown" : id).append('\n');
 		if (blockLight == 0) {
 			out.append("光照：天空光 ").append(skyLight).append("（此方块不发光）\n");
 		} else {
@@ -196,6 +216,39 @@ public final class PlayerInfoProvider implements InfoProvider {
 					.append(" (方块光 ").append(blockLight)
 					.append(" / 天空光 ").append(skyLight).append(")\n");
 		}
+	}
+
+	/** Runs on the client thread: the block state and light at one loaded position. */
+	private static BlockLookup blockSnapshot(int x, int y, int z) {
+		LocalPlayer player = player();
+		if (player == null) {
+			return BlockLookup.noWorld();
+		}
+
+		Level level = player.level();
+		BlockPos pos = new BlockPos(x, y, z);
+		if (level.isOutsideBuildHeight(pos)) {
+			return BlockLookup.outOfBounds();
+		}
+		// isLoaded only consults the chunk source; it does not request or generate a chunk.
+		if (!level.isLoaded(pos)) {
+			return BlockLookup.chunkNotLoaded();
+		}
+
+		BlockState state = level.getBlockState(pos);
+		String properties = state.getValues()
+				.sorted(Comparator.comparing(value -> value.property().getName()))
+				.map(value -> value.property().getName() + "=" + value.valueName())
+				.collect(Collectors.joining(" "));
+
+		StringBuilder out = new StringBuilder(128);
+		out.append("坐标：").append(x).append(' ').append(y).append(' ').append(z).append('\n');
+		out.append("方块：").append(blockId(state)).append('\n');
+		if (!properties.isEmpty()) {
+			out.append("属性：").append(properties).append('\n');
+		}
+		appendLight(out, level, pos);
+		return BlockLookup.found(out.toString());
 	}
 
 	/** Runs on the client thread: dimension, time, day and weather. */

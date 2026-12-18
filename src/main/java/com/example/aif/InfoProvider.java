@@ -5,8 +5,8 @@ package com.example.aif;
 
 /**
  * Source of the text returned by {@code GET /info}, {@code GET /inventory}, {@code GET /msg},
- * {@code GET /sound}, {@code GET /allsound} and {@code GET /world}. Implementations decide how
- * the data is gathered; the HTTP layer does not care.
+ * {@code GET /sound}, {@code GET /allsound}, {@code GET /world} and {@code GET /block}.
+ * Implementations decide how the data is gathered; the HTTP layer does not care.
  */
 public interface InfoProvider {
 	/**
@@ -55,6 +55,14 @@ public interface InfoProvider {
 	 *         world/player is loaded
 	 */
 	String world();
+
+	/**
+	 * Looks up the block state at one position in the client's current dimension. A lookup must
+	 * never load a chunk or change the world.
+	 *
+	 * @return the block text, or the reason it could not be read; air is a successful lookup
+	 */
+	BlockLookup blockAt(int x, int y, int z);
 
 	/** @return true when the game is up and the data can be gathered */
 	boolean isReady();
