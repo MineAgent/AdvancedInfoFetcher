@@ -3,9 +3,11 @@
 
 package com.example.aif;
 
+import java.lang.reflect.Method;
 import com.mojang.blaze3d.audio.ListenerTransform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
@@ -18,6 +20,16 @@ import net.minecraft.world.phys.Vec3;
  * enabled in the client options.</p>
  */
 public final class SoundRecorder {
+	/**
+	 * Both methods return the sound event resolved for an instance, but the API moved between the
+	 * supported versions: 26.2 exposes {@code SoundInstance#resolve(SoundManager)}, while 26.3 renamed
+	 * that to {@code #getOrResolve(SoundManager)} and added the cached {@code #getSoundEvent()}.
+	 * Looking them up reflectively keeps one jar working on both versions.
+	 */
+	private static final Method GET_SOUND_EVENT = publicMethod(SoundInstance.class, "getSoundEvent");
+	private static final Method RESOLVE =
+			publicMethod(SoundInstance.class, "resolve", SoundManager.class);
+
 	private SoundRecorder() {
 	}
 
@@ -32,7 +44,7 @@ public final class SoundRecorder {
 			return;
 		}
 
-		WeighedSoundEvents event = sound.getSoundEvent();
+		WeighedSoundEvents event = resolvedEvent(sound);
 		if (event == null) {
 			return;
 		}
@@ -48,6 +60,38 @@ public final class SoundRecorder {
 		}
 
 		SoundLog.INSTANCE.add(text, directionAt(sound), sound.getIdentifier().toString());
+	}
+
+	private static WeighedSoundEvents resolvedEvent(SoundInstance sound) {
+		Minecraft minecraft = Minecraft.getInstance();
+		SoundManager soundManager = minecraft == null ? null : minecraft.getSoundManager();
+
+		if (GET_SOUND_EVENT != null) {
+			return invoke(GET_SOUND_EVENT, sound);
+		}
+
+		if (RESOLVE != null && soundManager != null) {
+			return invoke(RESOLVE, sound, soundManager);
+		}
+
+		return null;
+	}
+
+	private static Method publicMethod(Class<?> type, String name, Class<?>... parameters) {
+		try {
+			return type.getMethod(name, parameters);
+		} catch (NoSuchMethodException missing) {
+			return null;
+		}
+	}
+
+	private static WeighedSoundEvents invoke(Method method, SoundInstance sound, Object... arguments) {
+		try {
+			return (WeighedSoundEvents) method.invoke(sound, arguments);
+		} catch (ReflectiveOperationException exception) {
+			// A failed subtitle lookup must never take the client down.
+			return null;
+		}
 	}
 
 	/**

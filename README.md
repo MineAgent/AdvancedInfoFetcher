@@ -322,7 +322,7 @@ definitely_not_a_command<--[此处]
 `build/libs/httpdprovider-1.0.jar` 复制到本仓库的 `libs/`。它是 `compileOnly`，不会被打进本模组的 jar。
 
 ```bash
-./gradlew build      # 产物: build/libs/advanced-info-fetch-1.8.1.jar
+./gradlew build      # 产物: build/libs/advanced-info-fetch-1.8.2.jar
 ```
 
 把 jar **和 MGHttpdProvider 的 jar（`httpdprovider-1.0.jar`，必需）**一起放进 `.minecraft/mods/`，
