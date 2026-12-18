@@ -1,6 +1,7 @@
 # MC Advanced Info Fetch (AdvancedInfoFetcher)
 
-Minecraft **26.3**（Fabric）客户端只读信息接口：把玩家状态用纯文本吐出来，方便脚本/命令行读取。
+Minecraft **26.2 / 26.3**（Fabric）客户端只读信息接口：把玩家状态用纯文本吐出来，方便脚本/命令行读取。
+同一个 jar 同时支持这两代游戏。
 
 这个模组是从 [mcctl](https://github.com/MineAgent/mcctl) 里拆出来的 `/info` 功能，
 独立成一个模组，挂在 **MGHttpdProvider** 的共享 HTTP 服务（`127.0.0.1:3420`）的 `/aif` 前缀下，和 mcctl（`/ctl`）共用一个端口。
@@ -314,13 +315,14 @@ definitely_not_a_command<--[此处]
 
 ## 构建 / 安装
 
-需要 JDK 25（Minecraft 26.3 要求）。26.1 起官方代码不再混淆，所以 Loom 不需要 mappings 配置。
+需要 JDK 25（Minecraft 26.2 / 26.3 要求）。26.1 起官方代码不再混淆，所以 Loom 不需要 mappings 配置。
+构建仍以 26.3 为编译目标，生成的 jar 同时支持 26.2 和 26.3。
 编译依赖 MGHttpdProvider 的 API jar（`libs/httpdprovider-1.0.jar`，已在仓库里）；重新生成它：在
 [HttpdProvider 仓库](https://github.com/MineAgent/HttpdProvider) 跑 `./gradlew build`，把
 `build/libs/httpdprovider-1.0.jar` 复制到本仓库的 `libs/`。它是 `compileOnly`，不会被打进本模组的 jar。
 
 ```bash
-./gradlew build      # 产物: build/libs/advanced-info-fetch-1.8.0.jar
+./gradlew build      # 产物: build/libs/advanced-info-fetch-1.8.1.jar
 ```
 
 把 jar **和 MGHttpdProvider 的 jar（`httpdprovider-1.0.jar`，必需）**一起放进 `.minecraft/mods/`，
@@ -331,7 +333,8 @@ MGHttpdProvider listening on http://127.0.0.1:3420
 registered /aif (AdvancedInfoFetcher — 只读状态 ...)
 ```
 
-不需要 Fabric API，只要 Fabric Loader 0.19.5+（26.3 实例用 0.20.1）；`/msg` 和 `/sound` 的抓取用 Mixin，
+不需要 Fabric API，只要 Fabric Loader 0.19.5+（26.2 实例可用 0.19.5，26.3 实例用 0.20.1）；
+`/msg` 和 `/sound` 的抓取用 Mixin，
 Mixin 由 Fabric Loader 自带（`advanced-info-fetch.mixins.json`）。
 
 ## 目录
@@ -388,6 +391,9 @@ java -cp /tmp/aif-sound-verify com.example.aif.VerifySoundLog
 26.3 上用 `advanced-info-fetch-1.8.0.jar` 实测过：`/aif/info`、`/aif/world`、
 `/aif/inventory`、`/aif/msg` 返回正常，mixin（ChatComponent / SoundEngine）无注入错误；
 `/aif/sound` 的字幕文本、左右/中方位、读取时秒数、30 秒内等待仍保留、读取后清空也已进游戏验证。
+
+恢复双版本支持后，在与其余模组同装的隔离集成测试中，26.2 与 26.3 上 `/aif/info`、`/aif/inventory`、
+`/aif/world`、`/aif/msg`、`/aif/sound`、`/aif/allsound` 均正常返回 200。
 
 ## 许可证
 
