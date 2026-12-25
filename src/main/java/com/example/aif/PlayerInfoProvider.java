@@ -166,6 +166,7 @@ public final class PlayerInfoProvider implements InfoProvider {
 		out.append("生命值：").append(decimal(player.getHealth(), 1)).append('\n');
 		out.append("饱食度：").append(player.getFoodData().getFoodLevel()).append('\n');
 		out.append("饱和度：").append(decimal(player.getFoodData().getSaturationLevel(), 1)).append('\n');
+		out.append("氧气值：").append(player.getAirSupply()).append('\n');
 
 		String effects = effectLines(player.getActiveEffects());
 		if (!effects.isEmpty()) {
@@ -355,16 +356,16 @@ public final class PlayerInfoProvider implements InfoProvider {
 				continue;
 			}
 
-			out.append(i + 1).append("：\n").append(itemId(stack)).append(' ').append(stack.getCount()).append('\n');
+			out.append(i + 1).append("：\n").append(itemSummary(stack).line(stack.getCount()));
 		}
 
 		return out.toString();
 	}
 
-	/** @return one {@code "<item id> <count>"} line, or {@code 空} when the slot is empty */
+	/** @return one item line with optional durability, or {@code 空} when the slot is empty */
 	private static String slotLine(AbstractFurnaceMenu menu, int slot) {
 		ItemStack stack = menu.getSlot(slot).getItem();
-		return stack == null || stack.isEmpty() ? "空\n" : itemId(stack) + " " + stack.getCount() + "\n";
+		return stack == null || stack.isEmpty() ? "空\n" : itemSummary(stack).line(stack.getCount());
 	}
 
 	private static String menuTypeId(AbstractContainerMenu menu) {
@@ -378,24 +379,24 @@ public final class PlayerInfoProvider implements InfoProvider {
 	}
 
 	/**
-	 * @param merge {@code true} aggregates every non-empty stack of the same item into one line,
+	 * @param merge {@code true} aggregates stacks with the same item ID and durability into one line,
 	 *              {@code false} emits one line per non-empty stack (armor/offhand slot order)
-	 * @return {@code "<namespace:id> <count>"} lines, or an empty string when everything is empty
+	 * @return item/count lines with optional durability, or an empty string when everything is empty
 	 */
 	private static String itemLines(Iterable<ItemStack> stacks, boolean merge) {
 		StringBuilder out = new StringBuilder();
 		if (merge) {
-			Map<String, Integer> counts = new TreeMap<>();
+			Map<ItemSummary, Integer> counts = new TreeMap<>();
 			for (ItemStack stack : stacks) {
 				if (stack != null && !stack.isEmpty()) {
-					counts.merge(itemId(stack), stack.getCount(), Integer::sum);
+					counts.merge(itemSummary(stack), stack.getCount(), Integer::sum);
 				}
 			}
-			counts.forEach((id, count) -> out.append(id).append(' ').append(count).append('\n'));
+			counts.forEach((item, count) -> out.append(item.line(count)));
 		} else {
 			for (ItemStack stack : stacks) {
 				if (stack != null && !stack.isEmpty()) {
-					out.append(itemId(stack)).append(' ').append(stack.getCount()).append('\n');
+					out.append(itemSummary(stack).line(stack.getCount()));
 				}
 			}
 		}
@@ -432,6 +433,10 @@ public final class PlayerInfoProvider implements InfoProvider {
 
 	private static String itemId(ItemStack stack) {
 		return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+	}
+
+	private static ItemSummary itemSummary(ItemStack stack) {
+		return ItemSummary.fromDamage(itemId(stack), stack.getMaxDamage(), stack.getDamageValue());
 	}
 
 	private static String decimal(double value, int scale) {

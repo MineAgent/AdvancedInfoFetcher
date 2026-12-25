@@ -94,6 +94,7 @@ public final class VerifyServer {
 					+ "生命值：20.0\n"
 					+ "饱食度：18\n"
 					+ "饱和度：5.0\n"
+					+ "氧气值：300\n"
 					+ "效果：\n"
 					+ "minecraft:haste 2 95\n"
 					+ "minecraft:speed 1 无限\n";
@@ -129,12 +130,14 @@ public final class VerifyServer {
 		@Override
 		public String inventory() {
 			return "背包：\n"
+					+ "minecraft:diamond_pickaxe 1 耐久：1000/1561\n"
+					+ "minecraft:diamond_pickaxe 1 耐久：1561/1561\n"
 					+ "minecraft:oak_log 12\n"
 					+ "minecraft:stone 64\n"
 					+ "副手：\n"
 					+ "minecraft:torch 3\n"
 					+ "盔甲：\n"
-					+ "minecraft:diamond_helmet 1\n"
+					+ "minecraft:diamond_helmet 1 耐久：300/363\n"
 					+ "熔炉：\n"
 					+ "类型：minecraft:furnace\n"
 					+ "原料：\n"

@@ -46,13 +46,13 @@ public final class InfoEndpoint implements PathHandler {
 	/** What the provider's {@code GET /} index lists for this mod. */
 	public static final List<HttpdProvider.Endpoint> ENDPOINTS = List.of(
 			new HttpdProvider.Endpoint("GET", "/aif/", "使用说明"),
-			new HttpdProvider.Endpoint("GET", "/aif/info", "玩家状态与目标方块/光照 (别名 /aif/player)"),
-			new HttpdProvider.Endpoint("GET", "/aif/block", "按坐标查询方块 (x/y/z 参数; 别名 /aif/block.txt)"),
-			new HttpdProvider.Endpoint("GET", "/aif/inventory", "背包与容器 (别名 /aif/inv)"),
-			new HttpdProvider.Endpoint("GET", "/aif/world", "维度/时间/天气 (别名 /aif/dimension)"),
-			new HttpdProvider.Endpoint("GET", "/aif/msg", "上次读取后的聊天 (别名 /aif/chat)"),
-			new HttpdProvider.Endpoint("GET", "/aif/sound", "字幕声音, 默认最近5秒, 不含背景声 (别名 /aif/sounds; 窗口 /aif/sound/{5s,10s,30s})"),
-			new HttpdProvider.Endpoint("GET", "/aif/allsound", "全部字幕声音, 默认最近5秒 (别名 /aif/sound/all; 窗口 /aif/allsound/{5s,10s,30s})"));
+			new HttpdProvider.Endpoint("GET", "/aif/info", "玩家状态与目标方块/光照"),
+			new HttpdProvider.Endpoint("GET", "/aif/block", "按坐标查询方块 (x/y/z 参数)"),
+			new HttpdProvider.Endpoint("GET", "/aif/inventory", "背包与容器"),
+			new HttpdProvider.Endpoint("GET", "/aif/world", "维度/时间/天气"),
+			new HttpdProvider.Endpoint("GET", "/aif/msg", "上次读取后的聊天"),
+			new HttpdProvider.Endpoint("GET", "/aif/sound", "字幕声音, 默认最近5秒, 不含背景声 (窗口 /aif/sound/{5s,10s,30s})"),
+			new HttpdProvider.Endpoint("GET", "/aif/allsound", "全部字幕声音, 默认最近5秒 (窗口 /aif/allsound/{5s,10s,30s})"));
 
 	private static final Logger LOG = LogManager.getLogger("aif");
 
@@ -72,89 +72,34 @@ public final class InfoEndpoint implements PathHandler {
 				return;
 			}
 
-			if (isRetiredKeySoundPath(path)) {
-				respond(exchange, 404, "接口已移除：请改用 GET /aif/sound\n");
-				return;
+			switch (path) {
+				case "", "/" -> respond(exchange, 200, Help.text());
+				case "/info" -> handleInfo(exchange);
+				case "/inventory" -> handleInventory(exchange);
+				case "/msg" -> handleMessages(exchange);
+				case "/world" -> handleWorld(exchange);
+				case "/block" -> handleBlock(exchange);
+				case "/sound" -> handleSounds(exchange, 5);
+				case "/allsound" -> handleAllSounds(exchange, 5);
+				default -> {
+					int soundWindow = requestedWindow(path, "/sound");
+					int allWindow = requestedWindow(path, "/allsound");
+					if (soundWindow < 0 || allWindow < 0) {
+						respondInvalidWindow(exchange);
+					} else if (soundWindow > 0) {
+						handleSounds(exchange, soundWindow);
+					} else if (allWindow > 0) {
+						handleAllSounds(exchange, allWindow);
+					} else {
+						respond(exchange, 404, "not found\n");
+					}
+				}
 			}
-			if (isInfoPath(path)) {
-				handleInfo(exchange);
-				return;
-			}
-			if (isInventoryPath(path)) {
-				handleInventory(exchange);
-				return;
-			}
-			if (isMessagePath(path)) {
-				handleMessages(exchange);
-				return;
-			}
-			int allWindow = requestedWindow(path, "/allsound");
-			if (allWindow < 0) {
-				respondInvalidWindow(exchange);
-				return;
-			}
-			if (allWindow > 0) {
-				handleAllSounds(exchange, allWindow);
-				return;
-			}
-			if (isAllSoundPath(path)) {
-				handleAllSounds(exchange, 5);
-				return;
-			}
-			int soundWindow = requestedWindow(path, "/sound");
-			if (soundWindow < 0) {
-				respondInvalidWindow(exchange);
-				return;
-			}
-			if (soundWindow > 0) {
-				handleSounds(exchange, soundWindow);
-				return;
-			}
-			if (isSoundPath(path)) {
-				handleSounds(exchange, 5);
-				return;
-			}
-			if (isWorldPath(path)) {
-				handleWorld(exchange);
-				return;
-			}
-			if (isBlockPath(path)) {
-				handleBlock(exchange);
-				return;
-			}
-			respond(exchange, 200, Help.text());
 		} catch (Exception e) {
 			LOG.warn("request failed", e);
 			respond(exchange, 500, "internal error: " + e + "\n");
 		}
 		// the provider closes the exchange
-	}
-
-	private static boolean isInfoPath(String path) {
-		return "/info".equals(path) || "/info.txt".equals(path) || "/player".equals(path);
-	}
-
-	private static boolean isInventoryPath(String path) {
-		return "/inventory".equals(path) || "/inventory.txt".equals(path) || "/inv".equals(path);
-	}
-
-	private static boolean isMessagePath(String path) {
-		return "/msg".equals(path) || "/msg.txt".equals(path) || "/chat".equals(path);
-	}
-
-	private static boolean isSoundPath(String path) {
-		return "/sound".equals(path) || "/sound.txt".equals(path) || "/sounds".equals(path);
-	}
-
-	private static boolean isAllSoundPath(String path) {
-		return "/allsound".equals(path) || "/allsound.txt".equals(path)
-				|| "/allsounds".equals(path) || "/sound/all".equals(path)
-				|| "/soundall".equals(path);
-	}
-
-	/** Paths of the removed important-sound endpoint; they answer 404 instead of the manual. */
-	private static boolean isRetiredKeySoundPath(String path) {
-		return "/keysnd".equals(path) || "/keysnd.txt".equals(path) || "/keysounds".equals(path);
 	}
 
 	/**
@@ -185,14 +130,6 @@ public final class InfoEndpoint implements PathHandler {
 
 	private static void respondInvalidWindow(HttpExchange exchange) throws IOException {
 		respond(exchange, 400, "invalid sound window: use 5s, 10s or 30s\n");
-	}
-
-	private static boolean isWorldPath(String path) {
-		return "/world".equals(path) || "/world.txt".equals(path) || "/dimension".equals(path);
-	}
-
-	private static boolean isBlockPath(String path) {
-		return "/block".equals(path) || "/block.txt".equals(path);
 	}
 
 	private void handleInfo(HttpExchange exchange) throws IOException {

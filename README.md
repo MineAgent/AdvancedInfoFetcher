@@ -8,20 +8,15 @@ Minecraft **26.2 / 26.3**（Fabric）客户端只读信息接口：把玩家状�
 
 ```
 GET /aif/            使用说明
-GET /aif/info        玩家信息：坐标/方位/生命值/饱食度/饱和度/状态效果/目标方块/光照
-                     （别名 /aif/player、/aif/info.txt）
+GET /aif/info        玩家信息：坐标/方位/生命值/饱食度/饱和度/氧气值/状态效果/目标方块/光照
 GET /aif/block       按坐标查询方块：ID/状态属性/光照（?x=<x>&y=<y>&z=<z>）
-                     （别名 /aif/block.txt）
 GET /aif/inventory   背包物品：主背包/副手/盔甲，以及打开中的熔炉/箱子
-                     （别名 /aif/inv、/aif/inventory.txt）
 GET /aif/world       世界信息：维度/时间/天数/游戏刻/天气
-                     （别名 /aif/dimension、/aif/world.txt）
 GET /aif/msg         聊天信息：自上次请求 /aif/msg 以来聊天栏出现的一切
-                     （别名 /aif/chat、/aif/msg.txt）
 GET /aif/sound       声音信息：字幕声音，不含背景声；默认最近 5 秒
-                     （窗口 /aif/sound/5s、/10s、/30s；别名 /aif/sounds、/aif/sound.txt）
+                     （窗口 /aif/sound/5s、/10s、/30s）
 GET /aif/allsound    全部声音：同 /aif/sound，但包含背景声，与 /aif/sound 共用队列
-                     （窗口 /aif/allsound/5s、/10s、/30s；别名 /aif/sound/all）
+                     （窗口 /aif/allsound/5s、/10s、/30s）
 ```
 
 `GET http://127.0.0.1:3420/` 由 MGHttpdProvider 提供，列出当前挂载的所有 endpoint。
@@ -36,14 +31,6 @@ curl http://127.0.0.1:3420/aif/msg
 curl http://127.0.0.1:3420/aif/sound
 curl http://127.0.0.1:3420/aif/sound/10s
 curl http://127.0.0.1:3420/aif/allsound/30s
-./aifetch info
-./aifetch block 10 64 -3
-./aifetch inventory
-./aifetch world
-./aifetch msg
-./aifetch sound
-./aifetch sound 10s
-./aifetch allsound 30s
 ```
 
 ## 输出格式
@@ -65,6 +52,7 @@ pitch：30.1
 生命值：20.0
 饱食度：18
 饱和度：5.0
+氧气值：300
 效果：
 minecraft:haste 2 95
 minecraft:speed 1 无限
@@ -83,6 +71,7 @@ minecraft:speed 1 无限
 | `生命值` | 当前血量，保留 1 位小数（上限 20） |
 | `饱食度` | 饥饿值，整数 0-20 |
 | `饱和度` | 饱和度，保留 1 位小数 |
+| `氧气值` | 当前原始空气值（整数），通常满值为 300，溺水时可为负数 |
 | `效果：` | **只有存在状态效果时才出现**，按效果 ID 排序 |
 | 效果行 | `<效果ID> <等级> <剩余秒数>`，等级从 1 起；永久效果剩余秒数为 `无限` |
 
@@ -106,7 +95,6 @@ minecraft:speed 1 无限
 
 * 光照取目标方块自身位置，读的是原始方块光/天空光，不做昼夜天空光衰减，也不是命中面相邻位置的光照。
 * 准星命中实体、天空或空气时都算 `未选中`；目标方块被破坏后命中结果尚未刷新也按 `未选中` 处理。
-* `/aif/info` 与 `/aif/player` 返回同一份内容；这是附加字段，旧字段顺序不变。
 
 `GET /aif/block?x=10&y=64&z=-3`：
 
@@ -136,11 +124,13 @@ minecraft:speed 1 无限
 ```
 背包：
 minecraft:crafting_table 1
+minecraft:diamond_pickaxe 1 耐久：1000/1561
+minecraft:diamond_pickaxe 1 耐久：1561/1561
 minecraft:stone 15
 副手：
 minecraft:torch 7
 盔甲：
-minecraft:diamond_helmet 1
+minecraft:diamond_helmet 1 耐久：300/363
 熔炉：
 类型：minecraft:furnace
 原料：
@@ -169,12 +159,12 @@ minecraft:diamond 3
 
 | 字段 | 说明 |
 | --- | --- |
-| `背包：` | **主背包 + 快捷栏**合并，按命名空间 ID 聚合（同一物品跨格相加），按 ID 排序 |
+| `背包：` | **主背包 + 快捷栏**合并，按物品 ID、最大耐久、剩余耐久聚合数量，并依此升序排列；不同耐久分行 |
 | `副手：` | 只有副手有物品时才出现 |
 | `盔甲：` | 只有盔甲栏有物品时才出现，按 头/胸/腿/脚 顺序，每个有东西的栏位一行 |
 | `熔炉：` | **只有打开了熔炉界面时才出现**（熔炉 / 高炉 / 烟熏炉，共用同一个菜单） |
 | `类型：`（熔炉） | `minecraft:furnace` / `minecraft:blast_furnace` / `minecraft:smoker` |
-| `原料：` `燃料：` `产物：` | 三个槽位；空槽输出 `空`，否则输出 `<命名空间ID> <数量>` |
+| `原料：` `燃料：` `产物：` | 三个槽位；空槽输出 `空`，否则输出物品行（含可选耐久字段） |
 | `燃烧：` | 当前燃料剩余比例，`0.00`-`1.00`（刚点燃为 1.00） |
 | `烧炼：` | 当前物品烧炼进度，`0.00`-`1.00` |
 | `箱子：` | **只有打开了箱子界面时才出现**（箱子 / 陷阱箱 / 大箱子 / 木桶，都用 `ChestMenu`） |
@@ -182,9 +172,13 @@ minecraft:diamond 3
 | `容量：` | 箱子格数，小箱子/木桶 `27`，大箱子 `54` |
 | `<槽位号>：` | 槽位从 **1** 开始；**空槽位直接跳过**，不输出任何行 |
 
+* 所有物品行格式为 `<命名空间ID> <数量> [耐久：<剩余>/<最大>]`（方括号表示可选，不实际输出）。背包、副手、盔甲、箱子及熔炉统一适用。
+* 最大耐久大于 0 时显示耐久，包括满耐久物品；剩余值为最大耐久减已损耗值，限制在 `0..最大耐久`。数值取自实际物品栈，不硬编码物品种类。
+* 不可破坏物品若具有最大耐久，仍显示存储的耐久值，不代表它会继续损耗。无耐久物品保持原来的两字段格式。
+* 协议兼容提示：解析器不能再假定每行只有两个字段，或背包中每个物品 ID 只出现一次。
 * 不做"是不是盔甲"的判断——盔甲栏里有什么就输出什么（戴南瓜就输出 `minecraft:carved_pumpkin 1`）。
 * 空栏不输出任何行；`副手：`/`盔甲：`/`效果：` 整段消失。
-* 熔炉段 / 箱子段只在对应界面打开时输出；未打开任何容器时 `/inventory` 的输出与之前**完全一致**。
+* 熔炉段 / 箱子段只在对应界面打开时输出；未打开容器时只输出玩家物品信息。
 * 整个箱子为空时，`箱子：` 段只有 `类型：` 和 `容量：` 两行（因为空槽位全部跳过）。
 * 客户端只有在容器界面打开时才知道容器内容，所以必须先右键打开；潜影盒用的是另一个菜单
   （`ShulkerBoxMenu`），当前不支持（与 craftcmd 一致）。
@@ -293,7 +287,7 @@ definitely_not_a_command<--[此处]
 苦力怕：嘶~ 右 3.00
 ```
 
-* 默认路径和别名是 `/aif/allsound`、`/aif/sound/all`、`/aif/allsounds`、`/aif/allsound.txt`、`/aif/soundall`，都读取 5 秒；
+* `/aif/allsound` 默认读取 5 秒；
   更长的窗口用 `/aif/allsound/10s` 或 `/aif/allsound/30s`。
 * **和 `/aif/sound` 共用同一个队列**：`/aif/sound` 读取时也会清空整个队列，包括被它过滤掉、
   没有输出的背景记录；反过来先读 `/aif/allsound` 后，`/aif/sound` 也读不到旧记录。
@@ -385,7 +379,6 @@ src/main/resources/
   advanced-info-fetch.mixins.json  Mixin 配置
 tools/VerifyServer.java      脱离游戏验证 HTTP 层 (假数据源)
 tools/VerifySoundLog.java    脱离游戏验证声音队列、窗口选择、历史不足提示、过滤、读取计时、过期与溢出
-aifetch                      命令行封装脚本
 libs/httpdprovider-1.0.jar   MGHttpdProvider 的 API (编译用, compileOnly)
 ```
 

@@ -19,20 +19,20 @@ public final class Help {
 				GET http://127.0.0.1:3420/ 列出当前所有可用的 endpoint。
 
 				  GET  /aif/            返回本使用说明
-				  GET  /aif/info        返回玩家坐标/方位/生命值/饱食度/饱和度/状态效果/目标方块/光照
-				                        (纯文本, 每行一条; 别名: /aif/player, /aif/info.txt)
+				  GET  /aif/info        返回玩家坐标/方位/生命值/饱食度/饱和度/氧气值/状态效果/目标方块/光照
+				                        (纯文本, 每行一条)
 				  GET  /aif/block       按坐标返回方块 ID/状态属性/光照
-				                        (GET /aif/block?x=<x>&y=<y>&z=<z>; 别名: /aif/block.txt)
-				  GET  /aif/inventory   返回玩家背包/副手/盔甲物品数量, 打开熔炉/箱子时附带其信息
-				                        (纯文本, 每行一条; 别名: /aif/inv, /aif/inventory.txt)
+				                        (GET /aif/block?x=<x>&y=<y>&z=<z>)
+				  GET  /aif/inventory   返回玩家背包/副手/盔甲物品数量及耐久, 打开熔炉/箱子时附带其信息
+				                        (纯文本, 每行一条)
 				  GET  /aif/msg         返回自上次 GET /aif/msg 以来聊天栏出现的所有信息
-				                        (纯文本, 每行一条; 别名: /aif/chat, /aif/msg.txt)
+				                        (纯文本, 每行一条)
 				  GET  /aif/sound       返回字幕声音, 不含背景声; 默认最近 5 秒
-				                        (窗口: /aif/sound/5s, /10s, /30s; 别名: /aif/sounds, /aif/sound.txt)
+				                        (窗口: /aif/sound/5s, /10s, /30s)
 				  GET  /aif/allsound    同 /aif/sound, 但包含全部背景声 (与 /aif/sound 共用队列)
-				                        (窗口: /aif/allsound/5s, /10s, /30s; 别名: /aif/sound/all)
+				                        (窗口: /aif/allsound/5s, /10s, /30s)
 				  GET  /aif/world       返回当前维度/时间/天数/游戏刻/天气
-				                        (纯文本, 每行一条; 别名: /aif/dimension, /aif/world.txt)
+				                        (纯文本, 每行一条)
 
 				/aif/info 输出格式
 				  玩家：<用户名>
@@ -48,6 +48,7 @@ public final class Help {
 				  生命值：<血量>                   (保留 1 位小数, 上限 20)
 				  饱食度：<0-20>
 				  饱和度：<饱和度>                 (保留 1 位小数)
+				  氧气值：<整数>                   (原始空气值, 通常满值 300, 溺水时可为负数)
 				  效果：                           (仅有效果时出现, 按效果 ID 排序)
 				  <效果ID> <等级> <剩余秒数>        (永久效果剩余秒数为"无限")
 				  (维度/时间/天气已移到 /aif/world)
@@ -63,7 +64,7 @@ public final class Help {
 				  未加载区块返回 409; y 超出当前维度建筑高度返回 400
 
 				/aif/inventory 输出格式
-				  背包：                           (主背包 + 快捷栏, 按物品 ID 聚合)
+				  背包：                           (主背包 + 快捷栏, 按物品 ID 和耐久聚合)
 				  <命名空间ID> <数量>
 				  副手：                           (仅副手有物品时出现)
 				  <命名空间ID> <数量>
@@ -84,6 +85,14 @@ public final class Help {
 				  容量：<格数>                     (小箱子/木桶 27, 大箱子 54)
 				  <槽位号>：                        (槽位号从 1 开始; 空槽位直接跳过不输出)
 				  <命名空间ID> <数量>
+
+				  以上所有物品行都可追加: 耐久：<剩余>/<最大>
+				  例如: minecraft:diamond_pickaxe 1 耐久：1000/1561
+				  最大耐久大于 0 就显示, 包含满耐久; 普通物品保持原格式
+				  剩余 = 最大耐久 - 已损耗值, 限定在 0..最大耐久; 数值来自实际物品栈
+				  不可破坏物品若有最大耐久也显示存储值, 不表示会继续损耗
+				  背包按 ID、最大耐久、剩余耐久依次升序, 仅三者相同时合并数量
+				  解析器需支持可选耐久字段及同 ID 多行; 副手/盔甲/容器保持原顺序
 
 				/aif/msg 输出格式
 				  <聊天栏原文>                     (每条消息一行, 按出现顺序, 不带任何前缀)
@@ -131,25 +140,6 @@ public final class Help {
 				  游戏刻：<总游戏刻>                (世界创建以来的 tick 数)
 				  天气：<clear|rain|thunder>
 
-				示例
-				  curl http://127.0.0.1:3420/aif/
-				  curl http://127.0.0.1:3420/aif/info
-				  curl 'http://127.0.0.1:3420/aif/block?x=10&y=64&z=-3'
-				  curl http://127.0.0.1:3420/aif/inventory
-				  curl http://127.0.0.1:3420/aif/msg
-				  curl http://127.0.0.1:3420/aif/sound
-				  curl http://127.0.0.1:3420/aif/sound/10s
-				  curl http://127.0.0.1:3420/aif/allsound/30s
-				  curl http://127.0.0.1:3420/aif/world
-				  ./aifetch info
-				  ./aifetch block 10 64 -3
-				  ./aifetch inventory
-				  ./aifetch msg
-				  ./aifetch sound
-				  ./aifetch sound 10s
-				  ./aifetch allsound 30s
-				  ./aifetch world
-
 				返回
 				  200  纯文本 (Content-Type: text/plain; charset=utf-8)
 				  400  声音窗口不是 5s/10s/30s; 方块参数缺失/重复/非整数; y 超出建筑高度
@@ -158,11 +148,11 @@ public final class Help {
 				  500  读取玩家信息或查询方块失败
 
 				注意事项
-				  背包是"主背包 + 快捷栏"合并后按命名空间 ID 聚合的总数, 按 ID 排序
+				  背包是"主背包 + 快捷栏", 按 ID 和耐久聚合, 不同耐久不会合并
 				  副手/盔甲/效果三段只有对应内容非空时才输出, 空栏不输出任何行
 				  熔炉段只在打开了熔炉界面(熔炉/高炉/烟熏炉)时输出
 				  箱子段只在打开了箱子界面(箱子/陷阱箱/大箱子/木桶)时输出
-				  未打开任何容器时 /aif/inventory 与之前完全一致
+				  未打开任何容器时 /aif/inventory 只输出玩家物品信息
 				  客户端只有在容器界面打开时才知道容器内容, 所以必须先右键打开
 				  不对盔甲栏做"是不是盔甲"的判断, 栏位里有什么就输出什么
 				  目标方块取客户端准星命中结果; 天空/实体/空气输出"未选中", 且没有光照行
@@ -188,7 +178,6 @@ public final class Help {
 				  只有带非空字幕文本的声音才会出现; 没有字幕的声音即使播放了也不记录
 				  超过 30 秒的记录不输出; 其余输出年龄并清空; 不合并相同字幕
 				  /aif/keysnd 等旧重要声音路径已移除, 请求会返回 404, 请改用 /aif/sound
-				  命令行用法: ./aifetch info | ./aifetch inventory | ./aifetch msg | ./aifetch sound [5s|10s|30s] | ./aifetch allsound [5s|10s|30s] | ./aifetch world
 				""";
 	}
 }
